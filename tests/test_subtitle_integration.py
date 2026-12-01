@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 import gui_modern
+import modern_ui.downloads as gui_downloads
 import jable_smalltool
 import locales
 from subtitle_engine import SubtitleResult
@@ -88,6 +89,7 @@ def test_llm_diagnostic_exits_both_entry_points_before_gui_import(
         'customtkinter',
         'gui',
         'gui_modern',
+        'modern_ui',
         'M3U8Sites',
         'tkinter',
         'translation_settings_ui',
@@ -146,7 +148,7 @@ def test_modern_manager_runs_selected_subtitle_mode(monkeypatch, tmp_path):
         progress_callback('transcribe_ja', None)
         return SubtitleResult((str(tmp_path / 'sample.ja.srt'),), ())
 
-    monkeypatch.setattr(gui_modern, 'generate_subtitles', fake_generate)
+    monkeypatch.setattr(gui_downloads, 'generate_subtitles', fake_generate)
     manager = gui_modern.DownloadManager(subtitle_mode_getter=lambda: 'ja')
     manager.add_item('https://jable.tv/videos/sample/', state='等待中')
 
@@ -196,7 +198,7 @@ def test_modern_passes_trusted_source_evidence_and_accepts_source_satisfied_zh(
         return SubtitleResult(
             (), (), satisfied_by_source=('zh-TW',))
 
-    monkeypatch.setattr(gui_modern, 'generate_subtitles', fake_generate)
+    monkeypatch.setattr(gui_downloads, 'generate_subtitles', fake_generate)
     manager = gui_modern.DownloadManager(
         subtitle_mode_getter=lambda: 'zh')
     manager.add_item(
@@ -223,7 +225,7 @@ def test_modern_keeps_video_and_surfaces_subtitle_failure(monkeypatch, tmp_path)
         gui_modern.M3U8Sites, 'CreateSite',
         lambda _url, _dest: FakeDownloadJob(video))
     monkeypatch.setattr(
-        gui_modern, 'generate_subtitles',
+        gui_downloads, 'generate_subtitles',
         lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError('offline')))
     manager = gui_modern.DownloadManager(subtitle_mode_getter=lambda: 'zh')
     manager.add_item('https://jable.tv/videos/sample/', state='等待中')
@@ -247,7 +249,7 @@ def test_modern_no_speech_is_a_non_error_terminal_result(monkeypatch, tmp_path):
         gui_modern.M3U8Sites, 'CreateSite',
         lambda _url, _dest: FakeDownloadJob(video))
     monkeypatch.setattr(
-        gui_modern, 'generate_subtitles',
+        gui_downloads, 'generate_subtitles',
         lambda *_args, **_kwargs: SubtitleResult((), (), no_speech=True))
     manager = gui_modern.DownloadManager(subtitle_mode_getter=lambda: 'ja')
     manager.add_item('https://jable.tv/videos/silent/', state='等待中')
@@ -272,7 +274,7 @@ def test_modern_empty_subtitle_result_is_not_silent_success(
         gui_modern.M3U8Sites, 'CreateSite',
         lambda _url, _dest: FakeDownloadJob(video))
     monkeypatch.setattr(
-        gui_modern, 'generate_subtitles',
+        gui_downloads, 'generate_subtitles',
         lambda *_args, **_kwargs: SubtitleResult((), ()))
     manager = gui_modern.DownloadManager(subtitle_mode_getter=lambda: 'ja')
     manager.add_item('https://jable.tv/videos/empty/', state='等待中')
@@ -327,7 +329,7 @@ def test_modern_download_slot_is_released_while_subtitles_run(
             assert release_subtitle.wait(3)
         return SubtitleResult((), ())
 
-    monkeypatch.setattr(gui_modern, 'generate_subtitles', slow_subtitles)
+    monkeypatch.setattr(gui_downloads, 'generate_subtitles', slow_subtitles)
     manager = gui_modern.DownloadManager(
         max_concurrent=1, subtitle_mode_getter=lambda: 'ja')
 
@@ -438,7 +440,7 @@ def test_modern_subtitle_queue_is_serial_and_dedupes_inflight_urls(
             assert release_subtitle.wait(3)
         return SubtitleResult((path + '.ja.srt',), ())
 
-    monkeypatch.setattr(gui_modern, 'generate_subtitles', serial_subtitles)
+    monkeypatch.setattr(gui_downloads, 'generate_subtitles', serial_subtitles)
     manager = gui_modern.DownloadManager(
         max_concurrent=3, subtitle_mode_getter=lambda: 'ja')
 
@@ -498,7 +500,7 @@ def test_modern_cancel_all_cancels_queued_subtitles_and_blocks_stale_finish(
         progress_callback('translate_zh', 55)
         return SubtitleResult((), ())
 
-    monkeypatch.setattr(gui_modern, 'generate_subtitles', stubborn_subtitles)
+    monkeypatch.setattr(gui_downloads, 'generate_subtitles', stubborn_subtitles)
     manager = gui_modern.DownloadManager(
         max_concurrent=2, subtitle_mode_getter=lambda: 'ja')
     for url in urls:
@@ -608,7 +610,7 @@ def test_modern_remove_active_subtitle_does_not_restore_removed_item(
         assert release_subtitle.wait(3)
         return SubtitleResult((), ())
 
-    monkeypatch.setattr(gui_modern, 'generate_subtitles', slow_subtitles)
+    monkeypatch.setattr(gui_downloads, 'generate_subtitles', slow_subtitles)
     manager = gui_modern.DownloadManager(subtitle_mode_getter=lambda: 'ja')
     manager.enqueue(url, str(tmp_path))
 

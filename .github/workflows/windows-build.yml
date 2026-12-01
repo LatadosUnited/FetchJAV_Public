@@ -7,6 +7,7 @@ on:
     paths:
       - "*.py"
       - "M3U8Sites/**"
+      - "modern_ui/**"
       - "build_tmp/**"
       - "THIRD_PARTY_NOTICES.md"
       - "README.md"

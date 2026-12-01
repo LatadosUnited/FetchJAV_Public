@@ -5,6 +5,7 @@ import types
 from pathlib import Path
 
 import gui_modern
+import modern_ui.images as gui_images
 import jable_smalltool
 import locales
 import ui_theme
@@ -480,10 +481,10 @@ def test_supjav_thumbnail_context_reuses_cf_override_only_on_trusted_zone(
         monkeypatch):
     override = {'cookie': 'test-clearance', 'ua': 'Exact Browser UA'}
     monkeypatch.setattr(
-        gui_modern.config, 'get_cf_override',
+        gui_images.config, 'get_cf_override',
         lambda host: dict(override) if host == 'supjav.com' else None)
 
-    request_headers, cookies = gui_modern._thumbnail_request_context(
+    request_headers, cookies = gui_images._thumbnail_request_context(
         'https://img.supjav.com/thumbs/example.jpg', 'SupJav')
 
     assert request_headers['User-Agent'] == 'Exact Browser UA'
@@ -491,20 +492,20 @@ def test_supjav_thumbnail_context_reuses_cf_override_only_on_trusted_zone(
     assert cookies.get_dict(domain='.supjav.com') == {
         'cf_clearance': 'test-clearance',
     }
-    trusted = gui_modern.requests.Request(
+    trusted = gui_images.requests.Request(
         'GET', 'https://img.supjav.com/thumb.jpg', cookies=cookies).prepare()
-    disguised = gui_modern.requests.Request(
+    disguised = gui_images.requests.Request(
         'GET', 'https://img.supjav.com.evil.example/thumb.jpg',
         cookies=cookies).prepare()
-    insecure = gui_modern.requests.Request(
+    insecure = gui_images.requests.Request(
         'GET', 'http://img.supjav.com/thumb.jpg', cookies=cookies).prepare()
     assert trusted.headers['Cookie'] == 'cf_clearance=test-clearance'
     assert 'Cookie' not in disguised.headers
     assert 'Cookie' not in insecure.headers
 
-    external_headers, external_cookies = gui_modern._thumbnail_request_context(
+    external_headers, external_cookies = gui_images._thumbnail_request_context(
         'https://images.example.test/thumb.jpg', 'SupJav')
-    assert external_headers['User-Agent'] == gui_modern.headers['User-Agent']
+    assert external_headers['User-Agent'] == gui_images.headers['User-Agent']
     assert 'Referer' not in external_headers
     assert external_cookies is None
 
@@ -513,8 +514,8 @@ def test_supjav_thumbnail_context_reuses_cf_override_only_on_trusted_zone(
             ('http://img.supjav.com/thumb.jpg', 'SupJav'),
             ('https://img.supjav.com/thumb.jpg', 'JableTV')):
         untrusted_headers, untrusted_cookies = (
-            gui_modern._thumbnail_request_context(url, site_key))
-        assert untrusted_headers == gui_modern.headers
+            gui_images._thumbnail_request_context(url, site_key))
+        assert untrusted_headers == gui_images.headers
         assert untrusted_cookies is None
 
 
@@ -612,14 +613,14 @@ def test_stale_supjav_thumbnail_override_retries_without_credentials(
         def thumbnail(self, _size, _resample):
             pass
 
-    monkeypatch.setattr(gui_modern, '_get_thumb_session', lambda: _Session())
-    monkeypatch.setattr(gui_modern.Image, 'open', lambda _stream: _Image())
-    monkeypatch.setattr(gui_modern, '_thumb_cache', {})
+    monkeypatch.setattr(gui_images, '_get_thumb_session', lambda: _Session())
+    monkeypatch.setattr(gui_images.Image, 'open', lambda _stream: _Image())
+    monkeypatch.setattr(gui_images, '_thumb_cache', {})
     monkeypatch.setattr(
-        gui_modern.config, 'get_cf_override',
+        gui_images.config, 'get_cf_override',
         lambda _host: {'cookie': 'stale', 'ua': 'Stale UA'})
 
-    result = gui_modern._fetch_thumbnail(
+    result = gui_images._fetch_thumbnail(
         'https://img.supjav.com/thumb.jpg', 'SupJav')
 
     assert result is not None
@@ -628,7 +629,7 @@ def test_stale_supjav_thumbnail_override_retries_without_credentials(
     assert calls[0]['cookies'].get_dict(domain='.supjav.com') == {
         'cf_clearance': 'stale',
     }
-    assert calls[1]['headers'] == gui_modern.headers
+    assert calls[1]['headers'] == gui_images.headers
     assert 'cookies' not in calls[1]
 
 

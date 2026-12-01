@@ -41,6 +41,7 @@ _stub_runtime_dependency('customtkinter', _customtkinter_stub)
 
 import config
 import gui_modern
+import modern_ui.downloads as gui_downloads
 from gui_modern import (
     DownloadItem, DownloadManager, _DownloadTask,
     _select_persist, _visible_window,
@@ -200,7 +201,7 @@ def test__select_persist_never_drops_resumable_over_cap():
 
 
 def test_save_csv_caps_with_monkeypatched_max(monkeypatch, tmp_path):
-    monkeypatch.setattr(gui_modern, 'MAX_PERSIST_ROWS', 4)
+    monkeypatch.setattr(gui_downloads, 'MAX_PERSIST_ROWS', 4)
     path = tmp_path / 'download_queue.csv'
     mgr = DownloadManager()
     for idx in range(2):
@@ -221,7 +222,7 @@ def test_save_csv_caps_with_monkeypatched_max(monkeypatch, tmp_path):
 
 
 def test_load_csv_caps_large_file(monkeypatch, tmp_path):
-    monkeypatch.setattr(gui_modern, 'MAX_PERSIST_ROWS', 4)
+    monkeypatch.setattr(gui_downloads, 'MAX_PERSIST_ROWS', 4)
     path = tmp_path / 'large_queue.csv'
     with open(path, 'w', encoding='utf-8', newline='') as f:
         writer = csv.writer(f)

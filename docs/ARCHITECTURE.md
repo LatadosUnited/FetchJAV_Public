@@ -8,7 +8,13 @@ FetchJAV project so future work (and future upstream syncs) can be done safely.
 ```
 JableTV/                                   (outer wrapper repo)
 └── JableTV-MissAV-Downloader-GUI-2026-master/   (canonical FetchJAV repo — all work happens here)
-    ├── gui_modern.py                      FetchJAV UI (ModernApp class ~line 1417) — fetchjav-owned
+    ├── gui_modern.py                      FetchJAV UI (ModernApp class) — fetchjav-owned
+    ├── modern_ui/                         pieces split out of gui_modern.py (re-exported there) — fetchjav-owned
+    │   ├── downloads.py                   DownloadItem / DownloadManager queue logic (no Tk)
+    │   ├── images.py                      thumbnail + portrait fetching, CTkImage/avatar helpers
+    │   ├── widgets.py                     SiteSelectorBar, ToolTip
+    │   ├── sites.py                       SITES registry, sidebar nav data, fetch_page_data
+    │   └── colors.py                      hex color helpers
     ├── ui_theme.py                        FetchJAV theme/design system — fetchjav-owned
     ├── args.py                            CLI flags incl. --hot-reload — shared, hot-reload block via preserve map
     ├── video_preview.py                   in-app video preview player — fetchjav-owned
@@ -70,3 +76,7 @@ These are the FetchJAV deliverables that the sync must always preserve:
   `locales.py`, `.gitignore`. These are fetchjav-owned or conflict-prone and are
   always surfaced for manual review. `args.py` is shared but protected by a
   `preserve` rule that re-inserts the `--hot-reload`/`--watch-interval` block.
+- Upstream still keeps `DownloadManager`, the thumbnail helpers and
+  `SiteSelectorBar`/`ToolTip` inside its `gui_modern.py`. FetchJAV moved them to
+  `modern_ui/`, so upstream fixes to those blocks must be ported by hand into
+  the matching `modern_ui/*.py` module.
