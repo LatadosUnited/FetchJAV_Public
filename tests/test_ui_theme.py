@@ -6,6 +6,7 @@ from pathlib import Path
 
 import gui_modern
 import modern_ui.images as gui_images
+import modern_ui.browse_grid as gui_browse_grid
 import jable_smalltool
 import locales
 import ui_theme
@@ -539,7 +540,7 @@ def test_failed_thumbnail_replaces_loading_placeholder(monkeypatch):
     app._build_gen = 9
     app._thumb_executor = _ImmediateExecutor()
     app._ui = lambda callback, gen=None: callback()
-    monkeypatch.setattr(gui_modern, '_fetch_thumbnail', lambda *_args: None)
+    monkeypatch.setattr(gui_browse_grid, '_fetch_thumbnail', lambda *_args: None)
 
     app._load_thumb_async(
         'https://img.supjav.com/missing.jpg', _Label(), 7, 9, 'SupJav')
@@ -574,7 +575,7 @@ def test_successful_thumbnail_applies_image_to_label(monkeypatch):
     app._ui = lambda callback, gen=None: callback()
 
     mock_img = gui_modern.Image.new('RGB', (320, 180))
-    monkeypatch.setattr(gui_modern, '_fetch_thumbnail', lambda *_args: mock_img)
+    monkeypatch.setattr(gui_browse_grid, '_fetch_thumbnail', lambda *_args: mock_img)
 
     lbl = _Label()
     app._load_thumb_async(

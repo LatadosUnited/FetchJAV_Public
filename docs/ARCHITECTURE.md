@@ -10,6 +10,8 @@ JableTV/                                   (outer wrapper repo)
 └── JableTV-MissAV-Downloader-GUI-2026-master/   (canonical FetchJAV repo — all work happens here)
     ├── gui_modern.py                      FetchJAV UI (ModernApp class) — fetchjav-owned
     ├── modern_ui/                         pieces split out of gui_modern.py (re-exported there) — fetchjav-owned
+    │   ├── browse_nav.py                  BrowseNavMixin: browse tab layout, sites/categories, search, entity pages, sidebar
+    │   ├── browse_grid.py                 BrowseGridMixin: result grid, cards, thumbnails, selection, paging
     │   ├── settings_tab.py                SettingsTabMixin: settings tab builder + handlers
     │   ├── downloads_tab.py               DownloadsTabMixin: download tab, queue actions, incremental list
     │   ├── player.py                      PlayerMixin: VLC preview player, fullscreen, CC/subtitle menu
@@ -19,6 +21,7 @@ JableTV/                                   (outer wrapper repo)
     │   ├── widgets.py                     SiteSelectorBar, ToolTip
     │   ├── sites.py                       SITES registry, sidebar nav data, fetch_page_data
     │   ├── resources.py                   resolve_resource_path (img/, logos; dev + PyInstaller)
+    │   ├── crumbs.py                      crash-log breadcrumb helper (_crumb)
     │   └── colors.py                      hex color helpers
     ├── ui_theme.py                        FetchJAV theme/design system — fetchjav-owned
     ├── args.py                            CLI flags incl. --hot-reload — shared, hot-reload block via preserve map
