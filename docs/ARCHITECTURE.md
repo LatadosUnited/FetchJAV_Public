@@ -12,6 +12,8 @@ JableTV/                                   (outer wrapper repo)
     ├── modern_ui/                         pieces split out of gui_modern.py (re-exported there) — fetchjav-owned
     │   ├── settings_tab.py                SettingsTabMixin: settings tab builder + handlers
     │   ├── downloads_tab.py               DownloadsTabMixin: download tab, queue actions, incremental list
+    │   ├── player.py                      PlayerMixin: VLC preview player, fullscreen, CC/subtitle menu
+    │   ├── preview.py                     PreviewMixin: preview page, metadata chips, series/related videos
     │   ├── downloads.py                   DownloadItem / DownloadManager queue logic (no Tk)
     │   ├── images.py                      thumbnail + portrait fetching, CTkImage/avatar helpers
     │   ├── widgets.py                     SiteSelectorBar, ToolTip
