@@ -4,6 +4,7 @@
     ".gitignore",
     "gui_modern.py",
     "modern_ui/**",
+    "colab/**",
     "ui_theme.py",
     "video_preview.py",
     "translation_settings_ui.py",

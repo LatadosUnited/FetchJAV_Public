@@ -1,0 +1,258 @@
+"""Authenticated subtitle-translation API in front of a private vLLM server.
+
+Only the Python standard library is used, so this file runs unchanged on
+Colab or any other Linux GPU machine.  vLLM must listen on loopback only:
+expose this gateway, never vLLM, because vLLM's own API key does not protect
+every route.
+
+Routes (both require ``Authorization: Bearer <key>``):
+    GET  /health
+    POST /v1/chat/completions   (text only, non-streaming)
+
+This gateway never logs subtitle text or keys.
+
+Environment:
+    FETCHJAV_API_KEY  required, at least 24 characters
+    QWEN_MODEL        model name served by vLLM
+    QWEN_UPSTREAM     default http://127.0.0.1:8000
+    QWEN_API_PORT     default 8001
+"""
+
+import hmac
+import json
+import os
+import re
+import threading
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+DEFAULT_MODEL = 'Qwen/Qwen2.5-7B-Instruct-AWQ'
+MIN_KEY_LENGTH = 24
+MAX_BODY_BYTES = 256 * 1024
+MAX_OUTPUT_TOKENS = 4096
+MAX_CONCURRENT = 4
+# Answer before FetchJAV's 90-second read timeout.
+UPSTREAM_TIMEOUT = 80
+
+# Same shape FetchJAV validates: [{"id": 0, "text": "..."}]
+CUE_SCHEMA = {
+    'type': 'array',
+    'items': {
+        'type': 'object',
+        'properties': {
+            'id': {'type': 'integer'},
+            'text': {'type': 'string', 'minLength': 1},
+        },
+        'required': ['id', 'text'],
+        'additionalProperties': False,
+    },
+}
+
+_THINK_RE = re.compile(r'\A\s*<think>.*?</think>', re.DOTALL)
+_FENCE_RE = re.compile(r'\A```(?:json)?\s*(.*?)\s*```\Z', re.DOTALL)
+
+
+class ApiError(Exception):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+def clean_content(content):
+    """Remove a leading thinking block and a Markdown fence around the JSON."""
+    text = _THINK_RE.sub('', content).strip()
+    match = _FENCE_RE.match(text)
+    return match.group(1) if match else text
+
+
+def build_upstream_payload(body, model):
+    """Validate a client request and rebuild it from allowed fields only."""
+    if not isinstance(body, dict):
+        raise ApiError(400, 'The request must be a JSON object')
+    if body.get('model') != model:
+        raise ApiError(404, 'This server provides a different model')
+    if body.get('stream'):
+        raise ApiError(400, 'Streaming is not supported')
+    messages = body.get('messages')
+    if not isinstance(messages, list) or not 1 <= len(messages) <= 8:
+        raise ApiError(400, 'Invalid messages')
+    clean = []
+    for message in messages:
+        if (not isinstance(message, dict)
+                or message.get('role') not in ('system', 'user')
+                or not isinstance(message.get('content'), str)):
+            raise ApiError(400, 'Invalid messages')
+        clean.append({'role': message['role'], 'content': message['content']})
+    limit = body.get('max_tokens', MAX_OUTPUT_TOKENS)
+    if type(limit) is not int or limit < 1:
+        raise ApiError(400, 'Invalid max_tokens')
+    return {
+        'model': model,
+        'messages': clean,
+        'max_tokens': min(limit, MAX_OUTPUT_TOKENS),
+        'temperature': 0.2,
+        'stream': False,
+        # Qwen3 templates honour this; Qwen2.5 ignores it.
+        'chat_template_kwargs': {'enable_thinking': False},
+        'response_format': {
+            'type': 'json_schema',
+            'json_schema': {
+                'name': 'subtitle_translations',
+                'schema': CUE_SCHEMA,
+            },
+        },
+    }
+
+
+def build_client_response(upstream, model):
+    """Return only the fields FetchJAV needs from vLLM's response."""
+    try:
+        choice = upstream['choices'][0]
+        content = clean_content(choice['message']['content'])
+        finish_reason = choice.get('finish_reason')
+    except (AttributeError, IndexError, KeyError, TypeError):
+        raise ApiError(502, 'The model returned an invalid response') from None
+    return {
+        'object': 'chat.completion',
+        'model': model,
+        'choices': [{
+            'index': 0,
+            'message': {'role': 'assistant', 'content': content},
+            'finish_reason': finish_reason,
+        }],
+    }
+
+
+def create_server(api_key, *, model=DEFAULT_MODEL,
+                  upstream='http://127.0.0.1:8000', port=8001,
+                  upstream_timeout=UPSTREAM_TIMEOUT):
+    """Create a loopback-only server; the caller runs ``serve_forever()``."""
+    if len(api_key) < MIN_KEY_LENGTH:
+        raise ValueError(
+            f'The API key must have at least {MIN_KEY_LENGTH} characters')
+    expected = ('Bearer ' + api_key).encode('utf-8')
+    slots = threading.BoundedSemaphore(MAX_CONCURRENT)
+    # Loopback traffic must never go through a system proxy.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def call_upstream(path, payload=None, timeout=upstream_timeout):
+        data = None if payload is None else json.dumps(payload).encode('utf-8')
+        request = urllib.request.Request(
+            upstream + path, data=data,
+            headers={'Content-Type': 'application/json'})
+        try:
+            with opener.open(request, timeout=timeout) as response:
+                return response.read()
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            raise ApiError(
+                502, f'The model returned HTTP {exc.code}') from None
+        except TimeoutError:
+            raise ApiError(504, 'The model took too long') from None
+        except OSError as exc:
+            if isinstance(getattr(exc, 'reason', None), TimeoutError):
+                raise ApiError(504, 'The model took too long') from None
+            raise ApiError(503, 'The model is not ready') from None
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = 'FetchJAV-Qwen'
+        sys_version = ''
+        timeout = 15  # drop clients that send their request too slowly
+
+        def log_message(self, *_args):
+            pass
+
+        def _send(self, status, payload):
+            data = json.dumps(payload, ensure_ascii=False).encode('utf-8')
+            self.send_response(status)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Cache-Control', 'no-store')
+            if status == 503:
+                self.send_header('Retry-After', '5')
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _run(self, action):
+            try:
+                status, payload = 200, action()
+            except ApiError as exc:
+                status = exc.status
+                payload = {'error': {'message': exc.message}}
+            try:
+                self._send(status, payload)
+            except OSError:
+                pass  # the client already disconnected
+
+        def _authorize(self):
+            received = self.headers.get('Authorization', '').encode('utf-8')
+            if not hmac.compare_digest(received, expected):
+                raise ApiError(401, 'Invalid API key')
+
+        def _read_body(self):
+            try:
+                length = int(self.headers.get('Content-Length', ''))
+            except ValueError:
+                raise ApiError(411, 'Content-Length is required') from None
+            if not 0 <= length <= MAX_BODY_BYTES:
+                raise ApiError(413, 'The request is too large')
+            try:
+                return self.rfile.read(length)
+            except OSError:
+                raise ApiError(408, 'The request was not received') from None
+
+        def do_GET(self):
+            self._run(self._health)
+
+        def do_POST(self):
+            self._run(self._translate)
+
+        def _health(self):
+            self._authorize()
+            if self.path != '/health':
+                raise ApiError(404, 'Not found')
+            call_upstream('/health', timeout=5)
+            return {'status': 'ok', 'model': model}
+
+        def _translate(self):
+            # Read the bounded body first so error replies arrive cleanly.
+            raw = self._read_body()
+            self._authorize()
+            if self.path != '/v1/chat/completions':
+                raise ApiError(404, 'Not found')
+            try:
+                body = json.loads(raw)
+            except (ValueError, RecursionError):
+                raise ApiError(400, 'Invalid JSON') from None
+            payload = build_upstream_payload(body, model)
+            if not slots.acquire(blocking=False):
+                raise ApiError(503, 'The server is busy')
+            try:
+                answer = call_upstream('/v1/chat/completions', payload)
+            finally:
+                slots.release()
+            try:
+                decoded = json.loads(answer)
+            except ValueError:
+                raise ApiError(
+                    502, 'The model returned an invalid response') from None
+            return build_client_response(decoded, model)
+
+    return ThreadingHTTPServer(('127.0.0.1', port), Handler)
+
+
+def main():
+    server = create_server(
+        os.environ.get('FETCHJAV_API_KEY', ''),
+        model=os.environ.get('QWEN_MODEL', DEFAULT_MODEL),
+        upstream=os.environ.get('QWEN_UPSTREAM', 'http://127.0.0.1:8000'),
+        port=int(os.environ.get('QWEN_API_PORT', '8001')),
+    )
+    print('API ready on 127.0.0.1:%d' % server.server_address[1], flush=True)
+    server.serve_forever()
+
+
+if __name__ == '__main__':
+    main()

@@ -91,6 +91,12 @@ _COMPATIBLE_PRESETS = {
         "http://127.0.0.1:4000/v1/chat/completions",
         "your-model",
     ),
+    # Replace the URL with the one printed by colab/FetchJAV_Qwen_API.ipynb.
+    # ".invalid" never resolves, so an unedited preset cannot leak subtitles.
+    "Qwen (Google Colab)": (
+        "https://your-colab-url.invalid/v1/chat/completions",
+        "Qwen/Qwen2.5-7B-Instruct-AWQ",
+    ),
 }
 
 

@@ -492,6 +492,39 @@ Optional cloud AI translation for generating English and Chinese subtitles from 
 | **DeepSeek** | DeepSeek Chat | Requires API key |
 | **Ollama** | Local models | No API key needed, runs locally |
 | **Google Gemini** | Gemini Pro | Requires API key |
+| **Qwen (Google Colab)** | Your own GPU runtime | Uses the key printed by the notebook |
+
+#### Qwen on Google Colab
+
+[`colab/FetchJAV_Qwen_API.ipynb`](colab/FetchJAV_Qwen_API.ipynb) runs Qwen with vLLM
+behind a small API that requires a key on every route. It receives subtitle
+text only, never video or audio. Speech recognition still runs on your computer.
+
+1. Open the notebook in Colab, select a GPU runtime, and run the cells in order.
+2. In FetchJAV, open **Settings → Translation source → Configure**. Choose
+   **OpenAI-compatible API**, then the **Qwen (Google Colab)** preset.
+3. Replace the URL and key with the ones printed by the notebook. Always enter
+   the new key: all OpenAI-compatible presets share one saved key, so leaving
+   the field empty could send another service's key to this server.
+4. When finished, run the last cell and delete the runtime.
+
+Before using it:
+
+- **Colab rules:** on every plan, Colab prohibits web services that are not
+  related to interactive compute, and a tunneled API may fall under that rule.
+  Free runtimes have more limits. Read the
+  [Colab FAQ](https://research.google.com/colaboratory/faq.html) first; use is at
+  your own risk. The notebook does not try to get around these limits.
+  `colab/qwen_api.py` also works on another Linux GPU machine. Keep vLLM on
+  `127.0.0.1` and expose only the API, over HTTPS.
+- **Privacy:** subtitle text passes through Cloudflare and is processed on the
+  Colab machine. Do not share a notebook whose output shows the key.
+- **Temporary URL:** quick tunnels are for testing and get a new URL each time.
+  Update it in FetchJAV; saved translations are reused only for the same URL.
+- **Languages:** like the other API providers, it translates Japanese to English
+  or Traditional Chinese.
+
+After editing `colab/qwen_api.py`, run `python colab/build_notebook.py`.
 
 **Local Translation Models (Offline):**
 - FuguMT (ja→en) — CC BY-SA 4.0
