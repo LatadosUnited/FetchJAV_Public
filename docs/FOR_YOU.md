@@ -11,8 +11,10 @@ Status: proposta (não implementado). Escrito em 2026-12-01.
 | Relacionados no preview | Parcial — o pool inclui salvos e histórico, mas `_rank_category_pool` ordena por tags em comum com o **vídeo atual**; histórico/salvos não guardam tags, então ficam no fim |
 | Favoritos (estrela ☆) | Não — `toggle_favorite_tag` grava em `favorite_tags`, mas `get_favorite_tags()` não é lida por nenhuma tela |
 
-Bug relacionado: o tooltip da estrela chama `config.is_tag_favorite(name)` sem `kind`,
-então para atriz/estúdio o texto Star/Unstar pode sair trocado.
+Limitação relacionada: `favorite_tags` guarda só o nome. `is_tag_favorite` e
+`toggle_favorite_tag` recebem `kind`, mas o ignoram, então uma tag e uma atriz
+com o mesmo nome compartilham a mesma estrela. O perfil precisa do tipo para
+montar `tag:x` / `atriz:x` / `estudio:x`.
 
 ## Objetivo
 
@@ -81,8 +83,8 @@ Features: `tag:x`, `atriz:x`, `estudio:x`, `serie:ABC` (prefixo do código).
 
 ## 6. Ordem de implementação (um commit por passo)
 
-1. Gravar tags/atriz/estúdio no histórico, salvos e downloads; corrigir o
-   tooltip da estrela.
+1. Gravar tags/atriz/estúdio no histórico, salvos e downloads; gravar o tipo
+   (`kind`) nos favoritos, mantendo a leitura dos favoritos antigos.
 2. `recommend.py` (perfil + score) com testes unitários.
 3. Geração de candidatos com cache.
 4. Integração na sidebar/grade, linha de motivo e chips.

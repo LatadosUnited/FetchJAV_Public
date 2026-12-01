@@ -13,7 +13,7 @@ try:
     _use_cffi = True
 except ImportError:
     _use_cffi = False
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 import config
 from config import headers

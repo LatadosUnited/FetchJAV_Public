@@ -1645,10 +1645,11 @@ class SettingsTabMixin:
                             self._video_ocr_extract_btn.configure(state='normal')
                     self.after(0, _on_fail)
             except Exception as e:
-                def _on_err():
+                # Bind now: Python clears ``e`` before the Tk callback runs.
+                def _on_err(err=str(e)):
                     if hasattr(self, '_video_ocr_extract_status'):
                         self._video_ocr_extract_status.configure(
-                            text=f"{T('video_ocr_failed')}: {e}", text_color=WARNING)
+                            text=f"{T('video_ocr_failed')}: {err}", text_color=WARNING)
                     if hasattr(self, '_video_ocr_extract_btn'):
                         self._video_ocr_extract_btn.configure(state='normal')
                 self.after(0, _on_err)

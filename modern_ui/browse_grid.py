@@ -624,7 +624,7 @@ class BrowseGridMixin:
                         pass
                 c.after(40, _check_leave)
 
-            for _w in (card, thumb_holder, thumb_lbl, title_lbl, bottom, *cover_widgets, *sub_badge_widgets, card_heart_btn, preview_btn, sel_btn):
+            for _w in (card, thumb_holder, thumb_lbl, title_lbl, bottom, *cover_widgets, *sub_badge_widgets, card_heart_btn, watch_btn, sel_btn):
                 try:
                     _w.bind('<Enter>', _on_card_enter, add='+')
                     _w.bind('<Leave>', _on_card_leave, add='+')

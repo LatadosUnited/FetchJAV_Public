@@ -241,7 +241,7 @@ class BrowseNavMixin:
             command=self._toggle_current_entity_star)
         self._page_heading_star.pack(side='left', padx=(0, 2), pady=2)
         ToolTip(self._page_heading_star, lambda: 'Unstar' if config.is_tag_favorite(
-            getattr(self, '_current_page_entity', {}).get('name', '')
+            (getattr(self, '_current_page_entity', None) or {}).get('name', '')
         ) else 'Star')
 
         ref_icon_obj = getattr(self, '_refresh_icon', None)
