@@ -10,10 +10,13 @@ JableTV/                                   (outer wrapper repo)
 └── JableTV-MissAV-Downloader-GUI-2026-master/   (canonical FetchJAV repo — all work happens here)
     ├── gui_modern.py                      FetchJAV UI (ModernApp class) — fetchjav-owned
     ├── modern_ui/                         pieces split out of gui_modern.py (re-exported there) — fetchjav-owned
+    │   ├── settings_tab.py                SettingsTabMixin: settings tab builder + handlers
+    │   ├── downloads_tab.py               DownloadsTabMixin: download tab, queue actions, incremental list
     │   ├── downloads.py                   DownloadItem / DownloadManager queue logic (no Tk)
     │   ├── images.py                      thumbnail + portrait fetching, CTkImage/avatar helpers
     │   ├── widgets.py                     SiteSelectorBar, ToolTip
     │   ├── sites.py                       SITES registry, sidebar nav data, fetch_page_data
+    │   ├── resources.py                   resolve_resource_path (img/, logos; dev + PyInstaller)
     │   └── colors.py                      hex color helpers
     ├── ui_theme.py                        FetchJAV theme/design system — fetchjav-owned
     ├── args.py                            CLI flags incl. --hot-reload — shared, hot-reload block via preserve map
