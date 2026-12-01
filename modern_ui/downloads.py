@@ -23,6 +23,7 @@ DEFAULT_CONCURRENT = 2
 MAX_CONCURRENT = 32
 MAX_PERSIST_ROWS = 1000
 HARD_LOAD_LIMIT = 5000
+CSV_PATH = config.queue_csv_path()
 ERR_BLOCKED = '__cf_blocked__'
 INFLIGHT_STATES = frozenset({
     '準備中', '下載中', '等待中', '字幕準備中', '字幕辨識中', '字幕翻譯中',
