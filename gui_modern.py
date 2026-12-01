@@ -5855,8 +5855,6 @@ class ModernApp(SettingsTabMixin, DownloadsTabMixin, ctk.CTk):
         )
         gh_btn.pack(side='left')
 
-    # ── Settings Tab ─────────────────────────────────────────────────
-        # ── Settings Tab (Group 75 2-Column Sidebar Layout) ──────────────
     def _load_categories(self):
         if self._is_closing:
             return

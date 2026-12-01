@@ -32,6 +32,8 @@ SETTINGS_INLINE_HELP_WRAP = 620
 
 
 class SettingsTabMixin:
+    # ── Settings Tab ─────────────────────────────────────────────────
+        # ── Settings Tab (Group 75 2-Column Sidebar Layout) ──────────────
     def _build_settings_tab(self):
         tab = self._tab_frames['settings']
 
