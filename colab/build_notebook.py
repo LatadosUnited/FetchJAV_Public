@@ -1,7 +1,7 @@
-"""Build FetchJAV_Qwen_API.ipynb with an embedded copy of qwen_api.py.
+"""Build FetchJAV_Qwen_API.ipynb with embedded copies of the server files.
 
-Run ``python colab/build_notebook.py`` after editing this file, qwen_api.py
-or the prompt in llm_translation.py.
+Run ``python colab/build_notebook.py`` after editing this file, qwen_api.py,
+asr_server.py or the prompt in llm_translation.py.
 """
 
 import json
@@ -67,11 +67,11 @@ AUTO_ORDER = ['Hy-MT3-7B', 'Qwen2.5-7B']
 
 INTRO = '''# FetchJAV: tradução de legendas no Colab
 
-Este notebook roda um modelo de tradução na GPU e cria uma API com chave para o FetchJAV. Ele recebe **só o texto das legendas**, nunca o vídeo ou o áudio.
+Este notebook roda na GPU a tradução das legendas e, se você quiser, o reconhecimento da fala. Ele cria uma API com chave para o FetchJAV. Ele nunca recebe o vídeo: recebe o texto das legendas e, com o reconhecimento ligado, o áudio.
 
 **Antes de usar:**
 - **Regras do Colab:** em todos os planos, o Colab proíbe serviços web que não façam parte do uso interativo, e uma API por túnel pode cair nessa regra. O plano gratuito tem ainda mais limites. Leia as [regras](https://research.google.com/colaboratory/faq.html) e decida se quer usar: a sessão pode ser encerrada e sua conta pode sofrer restrições. O notebook não tenta burlar limites. Os mesmos passos podem ser adaptados para outra máquina Linux com GPU NVIDIA.
-- **Privacidade:** o texto passa pelo túnel da Cloudflare e é processado na máquina do Colab.
+- **Privacidade:** o texto, e o áudio se o reconhecimento estiver ligado, passam pelo túnel da Cloudflare e são processados na máquina do Colab.
 - **Chave:** ela aparece na saída da etapa 5. Não compartilhe o notebook com essa saída.
 
 **Como usar:** escolha uma GPU em *Ambiente de execução > Alterar o tipo*, escolha o modelo na etapa 1 e rode as células em ordem. Para trocar de modelo, mude a etapa 1 e rode de novo as etapas 1, 4 e 5. Quando terminar, rode a etapa 7.
@@ -82,6 +82,8 @@ import json, os, secrets, subprocess
 
 #@markdown **Automático** usa o modelo mais testado que cabe na sua GPU.
 MODELO = "Automático"  #@param ["Automático", "Qwen3.5-9B", "Hy-MT3-7B", "Qwen2.5-7B"]
+#@markdown Reconhecer a fala aqui na GPU (no FetchJAV, escolha "Colab GPU" em Qualidade de reconhecimento). O app envia o áudio do vídeo.
+RECONHECIMENTO = True  #@param {type:"boolean"}
 #@markdown Deixe vazio para usar a versão mais recente do vLLM. Se a GPU não aceitar CUDA 13, tente `0.32.0`.
 VLLM_VERSION = ""  #@param {type:"string"}
 
@@ -152,7 +154,7 @@ print("Instalação concluída.")
 '''
 
 START_MODEL = '''#@title 4. Iniciar o modelo (a primeira vez baixa os arquivos)
-import time, urllib.request
+import sys, time, urllib.request
 
 def stop(name):
     process = globals().get(name)
@@ -168,7 +170,7 @@ def log_tail(path, lines=40):
     with open(path, errors="replace") as handle:
         return "".join(handle.readlines()[-lines:])
 
-for name in ("tunnel_process", "api_process", "model_process"):
+for name in ("tunnel_process", "api_process", "asr_process", "model_process"):
     stop(name)
 
 with open("/content/vllm.log", "w") as log:
@@ -179,7 +181,8 @@ with open("/content/vllm.log", "w") as log:
         "--port", "8000",
         "--dtype", DTYPE,
         "--max-model-len", "8192",
-        "--gpu-memory-utilization", "0.85",
+        # Leave room for the speech recognition model.
+        "--gpu-memory-utilization", "0.75" if RECONHECIMENTO else "0.85",
         *EXTRA_ARGS,
     ], stdout=log, stderr=subprocess.STDOUT)
 
@@ -199,6 +202,31 @@ while True:
         raise TimeoutError("O modelo não iniciou em 20 minutos.")
     time.sleep(5)
 print(f"{MODEL_NAME} pronto.")
+
+if RECONHECIMENTO:
+    import importlib.util
+    if importlib.util.find_spec("faster_whisper") is None:
+        subprocess.run(["pip", "install", "-q", "faster-whisper"], check=True)
+    with open("/content/asr.log", "w") as log:
+        asr_process = subprocess.Popen(
+            [sys.executable, "/content/asr_server.py"],
+            stdout=log, stderr=subprocess.STDOUT)
+    deadline = time.time() + 10 * 60
+    while True:
+        if asr_process.poll() is not None:
+            print(log_tail("/content/asr.log"))
+            raise RuntimeError("O reconhecimento parou. Veja o log acima.")
+        try:
+            urllib.request.urlopen("http://127.0.0.1:8002/health", timeout=5).close()
+            break
+        except OSError:
+            pass
+        if time.time() > deadline:
+            print(log_tail("/content/asr.log"))
+            stop("asr_process")
+            raise TimeoutError("O reconhecimento não iniciou em 10 minutos.")
+        time.sleep(5)
+    print("Reconhecimento de fala pronto.")
 '''
 
 START_API = '''#@title 5. Iniciar a API e o túnel
@@ -212,7 +240,9 @@ with open("/content/api.log", "w") as log:
         [sys.executable, "/content/qwen_api.py"],
         env={**os.environ, "FETCHJAV_API_KEY": API_KEY,
              "QWEN_MODEL": SERVED_MODEL,
-             "FETCHJAV_MERGE_SYSTEM": "1" if MERGE_SYSTEM else "0"},
+             "FETCHJAV_MERGE_SYSTEM": "1" if MERGE_SYSTEM else "0",
+             "FETCHJAV_ASR_UPSTREAM":
+                 "http://127.0.0.1:8002" if RECONHECIMENTO else ""},
         stdout=log, stderr=subprocess.STDOUT)
 time.sleep(2)
 if api_process.poll() is not None:
@@ -244,6 +274,9 @@ print("No FetchJAV, escolha 'OpenAI-compatible API' e o preset 'Google Colab'.")
 print("Depois, cole a URL e a chave:\\n")
 print("URL:  ", PUBLIC_URL + "/v1/chat/completions")
 print("Chave:", API_KEY)
+if RECONHECIMENTO:
+    print("\\nReconhecimento ligado: no FetchJAV, escolha 'Colab GPU' em "
+          "Qualidade de reconhecimento.")
 '''
 
 SELF_TEST = '''#@title 6. Testar a tradução para português
@@ -270,9 +303,9 @@ for source, item in zip(CUES, translated):
 
 STOP = '''#@title 7. Parar tudo
 # Depois, use "Desconectar e excluir o ambiente de execução" para liberar a GPU.
-for name in ("tunnel_process", "api_process", "model_process"):
+for name in ("tunnel_process", "api_process", "asr_process", "model_process"):
     stop(name)
-print("API, túnel e modelo parados.")
+print("API, túnel e modelos parados.")
 '''
 
 
@@ -304,6 +337,8 @@ def build():
     """Return the notebook as JSON text."""
     api_source = (HERE / 'qwen_api.py').read_text(encoding='utf-8')
     write_api = '%%writefile /content/qwen_api.py\n' + api_source
+    asr_source = (HERE / 'asr_server.py').read_text(encoding='utf-8')
+    write_asr = '%%writefile /content/asr_server.py\n' + asr_source
     config = CONFIG % {
         'models': json.dumps(MODELS, ensure_ascii=False),
         'auto_order': AUTO_ORDER,
@@ -315,8 +350,8 @@ def build():
     }
     sources = [('markdown', INTRO), ('code', config), ('code', INSTALL),
                ('markdown', '### 3. Salvar o código da API\n'
-                            'Rode a célula abaixo.'),
-               ('code', write_api), ('code', START_MODEL),
+                            'Rode as duas células abaixo.'),
+               ('code', write_api), ('code', write_asr), ('code', START_MODEL),
                ('code', START_API), ('code', self_test), ('code', STOP)]
     notebook = {
         'cells': [_cell(kind, source, number)

@@ -1501,6 +1501,7 @@ class ModernApp(
             T('recognition_quality_quality'),
             T('recognition_quality_balanced'),
             T('recognition_quality_fast'),
+            T('recognition_quality_colab'),
         ]
 
     def _recognition_quality_from_label(self, label):
@@ -1509,6 +1510,7 @@ class ModernApp(
             T('recognition_quality_quality'): 'quality',
             T('recognition_quality_balanced'): 'balanced',
             T('recognition_quality_fast'): 'fast',
+            T('recognition_quality_colab'): 'colab',
         }.get(str(label or ''), 'auto'))
 
     def _recognition_quality_label(self, quality=None):
@@ -1520,6 +1522,7 @@ class ModernApp(
             'quality': T('recognition_quality_quality'),
             'balanced': T('recognition_quality_balanced'),
             'fast': T('recognition_quality_fast'),
+            'colab': T('recognition_quality_colab'),
         }[normalize_recognition_quality(quality)]
 
     def _open_translation_settings(self):

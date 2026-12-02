@@ -5,11 +5,12 @@ Colab or any other Linux GPU machine.  vLLM must listen on loopback only:
 expose this gateway, never vLLM, because vLLM's own API key does not protect
 every route.
 
-Routes (both require ``Authorization: Bearer <key>``):
+Routes (all require ``Authorization: Bearer <key>``):
     GET  /health
     POST /v1/chat/completions   (text only, non-streaming)
+    POST /v1/asr                (one audio chunk, when recognition is on)
 
-This gateway never logs subtitle text or keys.
+This gateway never logs subtitle text, audio or keys.
 
 Environment:
     FETCHJAV_API_KEY       required, at least 24 characters
@@ -17,6 +18,7 @@ Environment:
     QWEN_UPSTREAM          default http://127.0.0.1:8000
     QWEN_API_PORT          default 8001
     FETCHJAV_MERGE_SYSTEM  "1" for models without a system role
+    FETCHJAV_ASR_UPSTREAM  loopback URL of asr_server.py; unset = no /v1/asr
 """
 
 import hmac
@@ -34,6 +36,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 DEFAULT_MODEL = 'fetchjav-colab'
 MIN_KEY_LENGTH = 24
 MAX_BODY_BYTES = 256 * 1024
+MAX_AUDIO_BYTES = 32 * 1024 * 1024
+MAX_ASR_SEGMENTS = 5000
 MAX_OUTPUT_TOKENS = 4096
 MAX_CONCURRENT = 4
 # Answer before FetchJAV's 90-second read timeout.
@@ -146,23 +150,49 @@ def build_client_response(upstream, model):
     }
 
 
+def validate_asr_response(payload):
+    """Return only well-formed segments from asr_server.py's reply."""
+    try:
+        segments = payload['segments']
+        duration = float(payload['duration'])
+        if not isinstance(segments, list) or len(segments) > MAX_ASR_SEGMENTS:
+            raise ValueError
+        clean = []
+        for item in segments:
+            start, end, text = item['start'], item['end'], item['text']
+            if (type(start) not in (int, float) or type(end) not in (int, float)
+                    or not isinstance(text, str) or not 0 <= start <= end):
+                raise ValueError
+            clean.append({'start': start, 'end': end, 'text': text})
+    except (KeyError, TypeError, ValueError):
+        raise ApiError(502, 'Speech recognition returned an invalid response'
+                       ) from None
+    return {'model': str(payload.get('model', '')), 'duration': duration,
+            'segments': clean}
+
+
 def create_server(api_key, *, model=DEFAULT_MODEL,
                   upstream='http://127.0.0.1:8000', port=8001,
-                  upstream_timeout=UPSTREAM_TIMEOUT, merge_system=False):
+                  upstream_timeout=UPSTREAM_TIMEOUT, merge_system=False,
+                  asr_upstream=None):
     """Create a loopback-only server; the caller runs ``serve_forever()``."""
     if len(api_key) < MIN_KEY_LENGTH:
         raise ValueError(
             f'The API key must have at least {MIN_KEY_LENGTH} characters')
     expected = ('Bearer ' + api_key).encode('utf-8')
     slots = threading.BoundedSemaphore(MAX_CONCURRENT)
+    asr_slot = threading.BoundedSemaphore(1)
     # Loopback traffic must never go through a system proxy.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def call_upstream(path, payload=None, timeout=upstream_timeout):
-        data = None if payload is None else json.dumps(payload).encode('utf-8')
+    def call_upstream(path, payload=None, timeout=upstream_timeout,
+                      base=upstream, body=None,
+                      content_type='application/json'):
+        data = (body if body is not None
+                else None if payload is None
+                else json.dumps(payload).encode('utf-8'))
         request = urllib.request.Request(
-            upstream + path, data=data,
-            headers={'Content-Type': 'application/json'})
+            base + path, data=data, headers={'Content-Type': content_type})
         try:
             with opener.open(request, timeout=timeout) as response:
                 return response.read()
@@ -212,12 +242,12 @@ def create_server(api_key, *, model=DEFAULT_MODEL,
             if not hmac.compare_digest(received, expected):
                 raise ApiError(401, 'Invalid API key')
 
-        def _read_body(self):
+        def _read_body(self, limit=MAX_BODY_BYTES):
             try:
                 length = int(self.headers.get('Content-Length', ''))
             except ValueError:
                 raise ApiError(411, 'Content-Length is required') from None
-            if not 0 <= length <= MAX_BODY_BYTES:
+            if not 0 <= length <= limit:
                 raise ApiError(413, 'The request is too large')
             try:
                 return self.rfile.read(length)
@@ -228,14 +258,41 @@ def create_server(api_key, *, model=DEFAULT_MODEL,
             self._run(self._health)
 
         def do_POST(self):
-            self._run(self._translate)
+            if self.path == '/v1/asr':
+                self._run(self._recognize)
+            else:
+                self._run(self._translate)
 
         def _health(self):
             self._authorize()
             if self.path != '/health':
                 raise ApiError(404, 'Not found')
             call_upstream('/health', timeout=5)
-            return {'status': 'ok', 'model': model}
+            if asr_upstream:
+                call_upstream('/health', timeout=5, base=asr_upstream)
+            return {'status': 'ok', 'model': model, 'asr': bool(asr_upstream)}
+
+        def _recognize(self):
+            raw = self._read_body(MAX_AUDIO_BYTES)
+            self._authorize()
+            if not asr_upstream:
+                raise ApiError(404, 'Speech recognition is not enabled')
+            content_type = self.headers.get('Content-Type', '')
+            if not content_type.startswith('audio/') or not raw:
+                raise ApiError(400, 'Send one audio file')
+            if not asr_slot.acquire(blocking=False):
+                raise ApiError(503, 'The server is busy')
+            try:
+                answer = call_upstream(
+                    '/transcribe', base=asr_upstream, body=raw,
+                    content_type=content_type)
+            finally:
+                asr_slot.release()
+            try:
+                return validate_asr_response(json.loads(answer))
+            except ValueError:
+                raise ApiError(502, 'Speech recognition returned an invalid '
+                               'response') from None
 
         def _translate(self):
             # Read the bounded body first so error replies arrive cleanly.
@@ -271,6 +328,7 @@ def main():
         upstream=os.environ.get('QWEN_UPSTREAM', 'http://127.0.0.1:8000'),
         port=int(os.environ.get('QWEN_API_PORT', '8001')),
         merge_system=os.environ.get('FETCHJAV_MERGE_SYSTEM') == '1',
+        asr_upstream=os.environ.get('FETCHJAV_ASR_UPSTREAM') or None,
     )
     print('API ready on 127.0.0.1:%d' % server.server_address[1], flush=True)
     server.serve_forever()

@@ -25,7 +25,8 @@ JableTV/                                   (outer wrapper repo)
     │   └── colors.py                      hex color helpers
     ├── colab/                             subtitle translation (Qwen, Hy-MT3) on a remote GPU — fetchjav-owned
     │   ├── qwen_api.py                    authenticated API in front of a loopback-only vLLM (stdlib only)
-    │   ├── build_notebook.py              embeds qwen_api.py in the notebook
+    │   ├── asr_server.py                  loopback Whisper (faster-whisper) worker behind qwen_api.py
+    │   ├── build_notebook.py              embeds qwen_api.py and asr_server.py in the notebook
     │   └── FetchJAV_Qwen_API.ipynb        generated Colab notebook (do not edit by hand)
     ├── ui_theme.py                        FetchJAV theme/design system — fetchjav-owned
     ├── args.py                            CLI flags incl. --hot-reload — shared, hot-reload block via preserve map

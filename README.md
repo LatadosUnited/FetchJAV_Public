@@ -544,6 +544,25 @@ Before using it:
 After editing `colab/qwen_api.py`, `colab/build_notebook.py` or the prompt in
 `llm_translation.py`, run `python colab/build_notebook.py`.
 
+#### Speech recognition on Colab
+
+On a CPU, good Japanese recognition is slow: in a 60-second test the
+**Quality** model took about 4 minutes and **Balanced** almost 2, while
+**Auto** was fast but split words into fragments that translate badly. With
+the notebook's **RECONHECIMENTO** box checked (the default), the same
+Whisper large-v3-turbo model runs on the Colab GPU instead.
+
+1. Check **RECONHECIMENTO** in step 1 and run the notebook as usual.
+2. In FetchJAV, choose **Colab GPU (sends audio)** under
+   **Settings → Recognition quality**. It uses the URL and key of the
+   **Google Colab** translation profile.
+
+**This sends the video's audio to Colab**, not only the subtitle text: the
+app extracts it, splits it into 5-minute FLAC chunks (about 5 MB each, so each
+request finishes inside the tunnel's time limit) and uploads them through the
+same keyed API. The upload lives in `remote_asr.py`; `subtitle_engine.py`
+itself still sends nothing over the network.
+
 #### Portuguese subtitles
 
 Choose **Portuguese (.pt-BR.srt, needs API)** in the AI subtitle setting. The

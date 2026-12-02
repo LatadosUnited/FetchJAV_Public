@@ -2190,6 +2190,7 @@ class SmallToolApp(ctk.CTk):
             'quality': T('recognition_quality_quality'),
             'balanced': T('recognition_quality_balanced'),
             'fast': T('recognition_quality_fast'),
+            'colab': T('recognition_quality_colab'),
         }.get(quality, T('recognition_quality_auto'))
 
     def _recognition_quality_values(self) -> list[str]:
@@ -2198,6 +2199,7 @@ class SmallToolApp(ctk.CTk):
             T('recognition_quality_quality'),
             T('recognition_quality_balanced'),
             T('recognition_quality_fast'),
+            T('recognition_quality_colab'),
         ]
 
     def _recognition_quality_from_label(self, label: str) -> str:
@@ -2206,6 +2208,7 @@ class SmallToolApp(ctk.CTk):
             T('recognition_quality_quality'): 'quality',
             T('recognition_quality_balanced'): 'balanced',
             T('recognition_quality_fast'): 'fast',
+            T('recognition_quality_colab'): 'colab',
         }.get(str(label or ''), 'auto')
 
     def _open_translation_settings(self):

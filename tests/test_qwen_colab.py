@@ -158,7 +158,8 @@ def test_only_known_routes_are_available():
         metrics = requests.get(
             url + '/metrics', headers=headers, proxies=DIRECT, timeout=10)
         invocations = _post(url, path='/invocations')
-    assert health.json() == {'status': 'ok', 'model': api.DEFAULT_MODEL}
+    assert health.json() == {
+        'status': 'ok', 'model': api.DEFAULT_MODEL, 'asr': False}
     assert metrics.status_code == 404
     assert invocations.status_code == 404
     assert received == []

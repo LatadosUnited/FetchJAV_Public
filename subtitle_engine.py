@@ -237,6 +237,15 @@ RECOGNITION_PROFILES = {
         59_707_625,
         '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898',
     ),
+    # Recognition on the Colab notebook's GPU (colab/asr_server.py).  The
+    # audio leaves this computer, and nothing is downloaded here.
+    'colab': RecognitionProfile(
+        'colab',
+        'faster-whisper-large-v3-turbo',
+        0,
+        '',
+        'remote',
+    ),
 }
 
 # Compatibility mirrors retained for callers and old tests that import the
@@ -1415,6 +1424,8 @@ def _prepare_reazonspeech_runtime_locked(
 
 def _prepare_runtime(progress_callback: Optional[ProgressCallback],
                      cancel_check: Optional[CancelCheck]) -> tuple[str, str, str]:
+    if recognition_profile().engine == 'remote':
+        return '', '', ''  # the Colab GPU needs no local runtime
     with _interprocess_cache_lock(
             f'whisper-{WHISPER_VERSION}', cancel_check):
         return _prepare_runtime_locked(
@@ -2973,6 +2984,13 @@ def _run_recognition(
             log_path, cancel_check,
             progress_callback=progress_callback,
             outcome_callback=outcome_callback)
+    if profile.engine == 'remote':
+        result = _run_remote_recognition(
+            wav_path, output_base, log_path, cancel_check,
+            progress_callback=progress_callback)
+        if outcome_callback and result is not None:
+            outcome_callback(profile, False)
+        return result
     result = _run_whisper(
         exe, model, vad_model, wav_path, output_base,
         log_path, cancel_check,
@@ -2980,6 +2998,142 @@ def _run_recognition(
     if outcome_callback and result is not None:
         outcome_callback(profile, False)
     return result
+
+
+REMOTE_ASR_PIPELINE_VERSION = 'colab-asr-v1'
+# Five minutes of 16 kHz mono FLAC is about 5 MB and takes the Colab GPU a
+# few seconds, far below the tunnel's 100-second request limit.
+REMOTE_ASR_CHUNK_SECONDS = 300
+
+
+def _remote_asr_target() -> tuple[str, str]:
+    """Return the Colab /v1/asr URL and key from the translation profile."""
+    profile = _selected_translation_profile()
+    base_url = str(getattr(profile, 'base_url', '') or '').strip()
+    if (
+            not getattr(profile, 'uses_api', False)
+            or getattr(profile, 'provider', '') != 'openai-compatible'
+            or not base_url):
+        raise SubtitleError(
+            'Colab GPU recognition needs the Google Colab translation '
+            'profile; select it in the translation settings')
+    root = base_url.rstrip('/')
+    marker = root.find('/v1')
+    if marker >= 0:
+        root = root[:marker]
+    parsed = urlsplit(root)
+    host = (parsed.hostname or '').lower()
+    if not host or not (
+            parsed.scheme == 'https'
+            or (parsed.scheme == 'http'
+                and host in {'localhost', '127.0.0.1', '::1'})):
+        raise SubtitleError('The Colab URL is invalid')
+    return root + '/v1/asr', str(getattr(profile, 'api_key', '') or '')
+
+
+def _remote_asr_segments(payload, chunk_start: float,
+                         chunk_duration: float) -> list[RecognizedSegment]:
+    try:
+        segments = payload['segments']
+        if not isinstance(segments, list):
+            raise TypeError
+        result = []
+        for item in segments:
+            start, end, text = (
+                float(item['start']), float(item['end']), item['text'])
+            if (not isinstance(text, str) or not math.isfinite(start)
+                    or not math.isfinite(end) or start < 0 or end < start):
+                raise ValueError
+            text = _normalize_recognized_text(text)
+            if not text:
+                continue
+            start = min(start, chunk_duration)
+            end = min(end, chunk_duration)
+            if end <= start:
+                end = start + 0.2
+            result.append(RecognizedSegment(
+                chunk_start + start, chunk_start + end, text))
+        return result
+    except (KeyError, TypeError, ValueError):
+        raise SubtitleError('Colab returned an invalid response') from None
+
+
+def _run_remote_recognition(
+        wav_path: str, output_base: str, log_path: str,
+        cancel_check: Optional[CancelCheck],
+        progress_callback: Optional[ProgressCallback] = None,
+) -> Optional[str]:
+    """Recognize Japanese speech on the Colab GPU, five minutes at a time."""
+    import remote_asr
+
+    url, key = _remote_asr_target()
+    ffmpeg = locate_ffmpeg()
+    if not ffmpeg:
+        raise _asr_failure('audio')
+    _frames, duration = _validate_pcm16_wav(wav_path)
+    try:
+        import config as _config
+        request_kwargs = _config.proxy_request_kwargs()
+    except Exception:
+        request_kwargs = {'proxies': {'http': '', 'https': '', 'all': ''}}
+    work_dir = tempfile.mkdtemp(
+        prefix='jable-remote-asr-',
+        dir=os.path.dirname(os.path.abspath(wav_path)))
+    session = requests.Session()
+    session.mount('https://', SharedSSLAdapter(
+        pool_connections=1, pool_maxsize=1, max_retries=0))
+    recognized: list[RecognizedSegment] = []
+    try:
+        starts = list(range(
+            0, max(1, math.ceil(duration)), REMOTE_ASR_CHUNK_SECONDS))
+        _notify(progress_callback, 'transcribe_ja', 0)
+        for index, start in enumerate(starts):
+            _check_cancel(cancel_check)
+            length = min(REMOTE_ASR_CHUNK_SECONDS, duration - start)
+            if length <= 0.05:
+                break
+            chunk = os.path.join(work_dir, f'chunk-{index:05d}.flac')
+            _run_process([
+                ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error',
+                '-y', '-ss', str(start), '-t', f'{length:.3f}',
+                '-i', wav_path, '-ac', '1', '-ar', '16000',
+                '-c:a', 'flac', chunk,
+            ], log_path, cancel_check, disk_guard_path=work_dir,
+                timeout_seconds=AUDIO_EXTRACTION_TIMEOUT_SECONDS)
+            with open(chunk, 'rb') as handle:
+                audio = handle.read()
+            os.remove(chunk)
+            try:
+                payload = remote_asr.post_audio_chunk(
+                    session, url, key, audio,
+                    request_kwargs=request_kwargs, cancel_check=cancel_check)
+            except remote_asr.RemoteAsrCancelled:
+                raise SubtitleCancelled('Speech recognition was cancelled')
+            except remote_asr.RemoteAsrError as exc:
+                raise SubtitleError(str(exc)) from None
+            recognized.extend(
+                _remote_asr_segments(payload, float(start), length))
+            if len(recognized) > MAX_WHISPER_CUES:
+                raise SubtitleError(
+                    'Speech recognition returned too many segments')
+            _notify(progress_callback, 'transcribe_ja',
+                    int((index + 1) * 100 / len(starts)))
+        if not recognized:
+            return None
+        cues = [
+            SrtCue(
+                str(number),
+                f'{_format_srt_timestamp(cue.start)} --> '
+                f'{_format_srt_timestamp(cue.end)}',
+                cue.text)
+            for number, cue in enumerate(recognized, start=1)
+        ]
+        result = output_base + '.srt'
+        _atomic_write_text(result, render_srt(cues))
+        return result
+    finally:
+        session.close()
+        shutil.rmtree(work_dir, ignore_errors=True)
 
 
 def _atomic_copy(source: str, destination: str) -> None:
@@ -4646,6 +4800,13 @@ def _stable_signature(payload: dict) -> str:
 
 def _asr_signature(profile: RecognitionProfile) -> str:
     """Identify every setting that can materially change an ASR sidecar."""
+    if profile.engine == 'remote':
+        # Not the tunnel URL: it changes every session.
+        return _stable_signature({
+            'pipeline': REMOTE_ASR_PIPELINE_VERSION,
+            'model': profile.model_name,
+            'chunk_seconds': REMOTE_ASR_CHUNK_SECONDS,
+        })
     cli_sha256 = WHISPER_RUNTIME_FILES['Release/whisper-cli.exe'][1]
     vad_helper_sha256 = WHISPER_RUNTIME_FILES[
         'Release/whisper-vad-speech-segments.exe'][1]
