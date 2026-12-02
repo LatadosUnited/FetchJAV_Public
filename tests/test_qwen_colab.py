@@ -246,9 +246,38 @@ def test_gateway_answers_before_the_client_times_out():
 
 
 def test_preset_matches_the_server_and_cannot_resolve_unedited():
-    url, model = ui._COMPATIBLE_PRESETS['Qwen (Google Colab)']
-    assert model == api.DEFAULT_MODEL
+    url, model = ui._COMPATIBLE_PRESETS['Google Colab']
+    assert model == api.DEFAULT_MODEL == _load('build_notebook').SERVED_MODEL
     assert url == 'https://your-colab-url.invalid/v1/chat/completions'
+
+
+def test_models_without_a_system_role_get_one_user_message():
+    with _gateway(merge_system=True) as (url, received):
+        body = {'model': api.DEFAULT_MODEL, 'messages': [
+            {'role': 'system', 'content': 'Rules'},
+            {'role': 'user', 'content': 'Cues'}]}
+        assert _post(url, body).status_code == 200
+        assert _post(url, {'model': api.DEFAULT_MODEL, 'messages': [
+            {'role': 'system', 'content': 'Rules'}]}).status_code == 400
+    assert received[0][1]['messages'] == [
+        {'role': 'user', 'content': 'Rules\n\nCues'}]
+
+
+def test_notebook_models_and_self_test_match_the_app():
+    import subtitle_engine
+    builder = _load('build_notebook')
+    assert set(builder.AUTO_ORDER) <= set(builder.MODELS)
+    for model in builder.MODELS.values():
+        assert model['variants']
+        for variant in model['variants']:
+            assert variant['id'].count('/') == 1
+            assert variant['min_cap'] >= 7.5 and variant['min_gb'] >= 14
+    request = builder.app_request()
+    assert request['model'] == builder.SERVED_MODEL
+    assert subtitle_engine.API_TARGET_LANGUAGES['pt-BR'] == builder.TEST_TARGET
+    assert builder.TEST_TARGET in request['messages'][1]['content']
+    # The gateway accepts exactly what the app sends.
+    assert api.build_upstream_payload(request, builder.SERVED_MODEL)
 
 
 def test_notebook_is_current_valid_and_has_no_saved_output():

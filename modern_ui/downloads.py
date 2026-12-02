@@ -52,6 +52,7 @@ _SUBTITLE_STATE_BY_STAGE = {
     'transcribe_ja': '字幕辨識中',
     'translate_en': '字幕翻譯中',
     'translate_zh': '字幕翻譯中',
+    'translate_pt': '字幕翻譯中',
     'ocr_extract': '硬字幕 OCR 辨識中',
 }
 def _visible_window(items, cap):

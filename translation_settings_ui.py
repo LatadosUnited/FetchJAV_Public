@@ -93,9 +93,10 @@ _COMPATIBLE_PRESETS = {
     ),
     # Replace the URL with the one printed by colab/FetchJAV_Qwen_API.ipynb.
     # ".invalid" never resolves, so an unedited preset cannot leak subtitles.
-    "Qwen (Google Colab)": (
+    # The notebook serves every model under this one name.
+    "Google Colab": (
         "https://your-colab-url.invalid/v1/chat/completions",
-        "Qwen/Qwen2.5-7B-Instruct-AWQ",
+        "fetchjav-colab",
     ),
 }
 

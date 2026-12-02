@@ -12,10 +12,11 @@ Routes (both require ``Authorization: Bearer <key>``):
 This gateway never logs subtitle text or keys.
 
 Environment:
-    FETCHJAV_API_KEY  required, at least 24 characters
-    QWEN_MODEL        model name served by vLLM
-    QWEN_UPSTREAM     default http://127.0.0.1:8000
-    QWEN_API_PORT     default 8001
+    FETCHJAV_API_KEY       required, at least 24 characters
+    QWEN_MODEL             name vLLM serves (default fetchjav-colab)
+    QWEN_UPSTREAM          default http://127.0.0.1:8000
+    QWEN_API_PORT          default 8001
+    FETCHJAV_MERGE_SYSTEM  "1" for models without a system role
 """
 
 import hmac
@@ -27,7 +28,10 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-DEFAULT_MODEL = 'Qwen/Qwen2.5-7B-Instruct-AWQ'
+# vLLM serves every model under this name, so FetchJAV never needs to know
+# which one the notebook picked.  Each tunnel gets a new URL, and FetchJAV
+# keys its saved translations by URL, so switching models cannot reuse them.
+DEFAULT_MODEL = 'fetchjav-colab'
 MIN_KEY_LENGTH = 24
 MAX_BODY_BYTES = 256 * 1024
 MAX_OUTPUT_TOKENS = 4096
@@ -67,7 +71,22 @@ def clean_content(content):
     return match.group(1) if match else text
 
 
-def build_upstream_payload(body, model):
+def merge_system_messages(messages):
+    """Fold system instructions into the first user turn.
+
+    For models whose chat template has no system role (such as Hy-MT3).
+    """
+    system = [m['content'] for m in messages if m['role'] == 'system']
+    rest = [dict(m) for m in messages if m['role'] != 'system']
+    if not system:
+        return rest
+    if not rest:
+        raise ApiError(400, 'Invalid messages')
+    rest[0]['content'] = '\n\n'.join(system + [rest[0]['content']])
+    return rest
+
+
+def build_upstream_payload(body, model, merge_system=False):
     """Validate a client request and rebuild it from allowed fields only."""
     if not isinstance(body, dict):
         raise ApiError(400, 'The request must be a JSON object')
@@ -85,6 +104,8 @@ def build_upstream_payload(body, model):
                 or not isinstance(message.get('content'), str)):
             raise ApiError(400, 'Invalid messages')
         clean.append({'role': message['role'], 'content': message['content']})
+    if merge_system:
+        clean = merge_system_messages(clean)
     limit = body.get('max_tokens', MAX_OUTPUT_TOKENS)
     if type(limit) is not int or limit < 1:
         raise ApiError(400, 'Invalid max_tokens')
@@ -127,7 +148,7 @@ def build_client_response(upstream, model):
 
 def create_server(api_key, *, model=DEFAULT_MODEL,
                   upstream='http://127.0.0.1:8000', port=8001,
-                  upstream_timeout=UPSTREAM_TIMEOUT):
+                  upstream_timeout=UPSTREAM_TIMEOUT, merge_system=False):
     """Create a loopback-only server; the caller runs ``serve_forever()``."""
     if len(api_key) < MIN_KEY_LENGTH:
         raise ValueError(
@@ -226,7 +247,7 @@ def create_server(api_key, *, model=DEFAULT_MODEL,
                 body = json.loads(raw)
             except (ValueError, RecursionError):
                 raise ApiError(400, 'Invalid JSON') from None
-            payload = build_upstream_payload(body, model)
+            payload = build_upstream_payload(body, model, merge_system)
             if not slots.acquire(blocking=False):
                 raise ApiError(503, 'The server is busy')
             try:
@@ -249,6 +270,7 @@ def main():
         model=os.environ.get('QWEN_MODEL', DEFAULT_MODEL),
         upstream=os.environ.get('QWEN_UPSTREAM', 'http://127.0.0.1:8000'),
         port=int(os.environ.get('QWEN_API_PORT', '8001')),
+        merge_system=os.environ.get('FETCHJAV_MERGE_SYSTEM') == '1',
     )
     print('API ready on 127.0.0.1:%d' % server.server_address[1], flush=True)
     server.serve_forever()

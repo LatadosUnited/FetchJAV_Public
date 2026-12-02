@@ -17,11 +17,12 @@ LANG_LABELS = {
     'en': 'English (Generated)',
     'zh-TW': '繁體中文 (Generated)',
     'zh-CN': '簡體中文 (Generated)',
+    'pt-BR': 'Português (Generated)',
 }
 
 
 def find_generated_subtitles(video_info: dict, media_path: Optional[str] = None) -> List[SubtitleTrack]:
-    """Find generated subtitle files (.ja.srt, .en.srt, .zh-TW.srt) for the given video."""
+    """Find generated subtitle files (.ja/.en/.zh-TW/.pt-BR.srt) for the given video."""
     tracks: List[SubtitleTrack] = []
     seen_paths = set()
 
@@ -48,7 +49,7 @@ def find_generated_subtitles(video_info: dict, media_path: Optional[str] = None)
         if not os.path.isdir(search_dir):
             continue
 
-        for lang_code in ('ja', 'en', 'zh-TW', 'zh-CN'):
+        for lang_code in ('ja', 'en', 'zh-TW', 'zh-CN', 'pt-BR'):
             for stem in stems:
                 filename = f"{stem}.{lang_code}.srt"
                 candidate_path = os.path.join(search_dir, filename)

@@ -23,7 +23,7 @@ JableTV/                                   (outer wrapper repo)
     │   ├── resources.py                   resolve_resource_path (img/, logos; dev + PyInstaller)
     │   ├── crumbs.py                      crash-log breadcrumb helper (_crumb)
     │   └── colors.py                      hex color helpers
-    ├── colab/                             Qwen subtitle translation on a remote GPU — fetchjav-owned
+    ├── colab/                             subtitle translation (Qwen, Hy-MT3) on a remote GPU — fetchjav-owned
     │   ├── qwen_api.py                    authenticated API in front of a loopback-only vLLM (stdlib only)
     │   ├── build_notebook.py              embeds qwen_api.py in the notebook
     │   └── FetchJAV_Qwen_API.ipynb        generated Colab notebook (do not edit by hand)

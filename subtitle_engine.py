@@ -274,7 +274,15 @@ TRANSLATION_MANIFEST_SHA256 = (
 )
 TRANSLATION_ENGINE_VERSION = (
     f'fugumt-opus-ct2-int8-v{TRANSLATION_PACK_VERSION}')
-VALID_SUBTITLE_MODES = {'none', 'ja', 'en', 'zh', 'all'}
+VALID_SUBTITLE_MODES = {'none', 'ja', 'en', 'zh', 'pt', 'all'}
+SUBTITLE_TRACK_LANGUAGES = ('ja', 'en', 'zh-TW', 'pt-BR')
+# Target names sent to external LLM providers.  Portuguese has no local
+# model, so it is available only through an API provider.
+API_TARGET_LANGUAGES = {
+    'en': 'English',
+    'zh-TW': 'Taiwan Traditional Chinese',
+    'pt-BR': 'Brazilian Portuguese',
+}
 VALID_RECOGNITION_QUALITIES = frozenset(RECOGNITION_PROFILES)
 
 # v1.9.1 Silero validation: 0.35 rejected silence, low-level noise, tones,
@@ -497,6 +505,7 @@ def normalize_subtitle_mode(value) -> str:
         'jp': 'ja', 'japanese': 'ja',
         'english': 'en',
         'zh-tw': 'zh', 'traditional-chinese': 'zh', 'chinese': 'zh',
+        'pt-br': 'pt', 'portuguese': 'pt',
         'multi': 'all', 'multilingual': 'all',
     }
     mode = aliases.get(mode, mode)
@@ -509,6 +518,8 @@ def subtitle_languages(mode) -> tuple[str, ...]:
         return ('ja', 'en', 'zh-TW')
     if mode == 'zh':
         return ('zh-TW',)
+    if mode == 'pt':
+        return ('pt-BR',)
     if mode in ('ja', 'en'):
         return (mode,)
     return ()
@@ -520,6 +531,7 @@ def subtitle_paths(video_path: str) -> dict[str, str]:
         'ja': stem + '.ja.srt',
         'en': stem + '.en.srt',
         'zh-TW': stem + '.zh-TW.srt',
+        'pt-BR': stem + '.pt-BR.srt',
     }
 
 
@@ -4005,7 +4017,8 @@ def _translate_api_direct(
         postprocess_english,
     )
 
-    if source_language != 'ja' or target_language not in ('en', 'zh-TW'):
+    if (source_language != 'ja'
+            or target_language not in API_TARGET_LANGUAGES):
         raise SubtitleError(
             'External translation requires Japanese source subtitles')
     if not texts:
@@ -4054,11 +4067,7 @@ def _translate_api_direct(
                 llm_settings,
                 api_key=str(profile.api_key or ''),
                 source_language='Japanese',
-                target_language=(
-                    'English'
-                    if target_language == 'en'
-                    else 'Taiwan Traditional Chinese'
-                ),
+                target_language=API_TARGET_LANGUAGES[target_language],
                 cancel_check=cancel_check,
                 progress_callback=report_api_progress,
             )
@@ -4849,7 +4858,8 @@ def _load_subtitle_provenance(path: str) -> dict:
     tracks = {
         language: dict(entry)
         for language, entry in payload['tracks'].items()
-        if language in ('ja', 'en', 'zh-TW') and isinstance(entry, dict)
+        if language in SUBTITLE_TRACK_LANGUAGES
+        and isinstance(entry, dict)
     }
     return {
         'schema': SUBTITLE_PROVENANCE_SCHEMA,
@@ -4868,7 +4878,7 @@ def _save_subtitle_provenance(path: str, payload: dict) -> None:
         'tracks': {
             language: entry
             for language, entry in tracks.items()
-            if language in ('ja', 'en', 'zh-TW')
+            if language in SUBTITLE_TRACK_LANGUAGES
             and isinstance(entry, dict)
         },
     }
@@ -5046,7 +5056,8 @@ def generate_subtitles(video_path: str, mode,
                        source_subtitle_evidence=()) -> SubtitleResult:
     """Generate requested sidecar SRT files next to ``video_path``.
 
-    Output names are ``.ja.srt``, ``.en.srt``, and ``.zh-TW.srt`` so media
+    Output names are ``.ja.srt``, ``.en.srt``, ``.zh-TW.srt`` and
+    ``.pt-BR.srt`` so media
     players can expose them as independently selectable subtitle tracks.
     """
     normalized = normalize_subtitle_mode(mode)
@@ -5140,7 +5151,7 @@ def generate_subtitles(video_path: str, mode,
         # translation engine is part of freshness.
         derived_requested = [
             language for language in requested
-            if language in ('en', 'zh-TW')
+            if language in ('en', 'zh-TW', 'pt-BR')
         ]
         derived_preliminary = {
             language: _subtitle_track_state(
@@ -5174,10 +5185,15 @@ def generate_subtitles(video_path: str, mode,
         zh_state = _subtitle_track_state(
             'zh-TW', paths['zh-TW'], entries.get('zh-TW'), asr_signature,
             media_identity, translation_signature, zh_expected_identity)
+        # Portuguese is translated directly from the Japanese track.
+        pt_state = _subtitle_track_state(
+            'pt-BR', paths['pt-BR'], entries.get('pt-BR'), asr_signature,
+            media_identity, translation_signature, ja_expected_identity)
         states = {
             'ja': ja_state,
             'en': en_state,
             'zh-TW': zh_state,
+            'pt-BR': pt_state,
         }
         missing = [
             language for language in requested
@@ -5189,6 +5205,11 @@ def generate_subtitles(video_path: str, mode,
                 + source_satisfied_files,
                 (),
                 satisfied_by_source=satisfied_by_source)
+        if 'pt-BR' in missing and not uses_api:
+            # Fail before any download or speech recognition starts.
+            raise SubtitleError(
+                'Portuguese subtitles need a translation API; '
+                'select one in the translation settings')
 
         # Once an app-managed file's content hash changes, permanently treat
         # it as user-owned the next time another track writes the manifest.
@@ -5207,6 +5228,7 @@ def generate_subtitles(video_path: str, mode,
         need_japanese_source = bool(
             'ja' in missing
             or 'en' in missing
+            or 'pt-BR' in missing
             or (
                 'zh-TW' in missing
                 and (uses_api or not existing_english)
@@ -5384,6 +5406,27 @@ def generate_subtitles(video_path: str, mode,
                         raise
                     except Exception:
                         raise
+
+                if 'pt-BR' in missing:
+                    if (
+                            not japanese_source
+                            or not japanese_source_identity
+                            or not translation_signature):
+                        raise SubtitleError(
+                            'Japanese transcription is unavailable')
+                    _notify(progress_callback, 'translate_pt', None)
+                    source_sha256 = _sha256(japanese_source)
+                    translate_srt(
+                        japanese_source, paths['pt-BR'], 'pt-BR',
+                        'translate_pt', progress_callback, cancel_check,
+                        source_language='ja')
+                    _record_derived_track(
+                        manifest, 'pt-BR', paths['pt-BR'],
+                        asr_signature, media_identity,
+                        translation_signature,
+                        japanese_source_identity, source_sha256)
+                    _save_subtitle_provenance(provenance_path, manifest)
+                    generated.append(paths['pt-BR'])
 
         _notify(progress_callback, 'done', 100)
         return SubtitleResult(

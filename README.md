@@ -492,21 +492,38 @@ Optional cloud AI translation for generating English and Chinese subtitles from 
 | **DeepSeek** | DeepSeek Chat | Requires API key |
 | **Ollama** | Local models | No API key needed, runs locally |
 | **Google Gemini** | Gemini Pro | Requires API key |
-| **Qwen (Google Colab)** | Your own GPU runtime | Uses the key printed by the notebook |
+| **Google Colab** | Your own GPU runtime (Qwen or Hy-MT3) | Uses the key printed by the notebook |
 
-#### Qwen on Google Colab
+#### Translation on Google Colab
 
-[`colab/FetchJAV_Qwen_API.ipynb`](colab/FetchJAV_Qwen_API.ipynb) runs Qwen with vLLM
-behind a small API that requires a key on every route. It receives subtitle
-text only, never video or audio. Speech recognition still runs on your computer.
+[`colab/FetchJAV_Qwen_API.ipynb`](colab/FetchJAV_Qwen_API.ipynb) runs an open
+translation model with vLLM behind a small API that requires a key on every
+route. It receives subtitle text only, never video or audio. Speech
+recognition still runs on your computer.
 
-1. Open the notebook in Colab, select a GPU runtime, and run the cells in order.
-2. In FetchJAV, open **Settings → Translation source → Configure**. Choose
-   **OpenAI-compatible API**, then the **Qwen (Google Colab)** preset.
-3. Replace the URL and key with the ones printed by the notebook. Always enter
+1. Open the notebook in Colab and select a GPU runtime (an L4 runs every model).
+2. In step 1, pick a model, or keep **Automático** for the most tested one that
+   fits the GPU. Then run the cells in order. To switch models, run steps 1, 4
+   and 5 again.
+3. In FetchJAV, open **Settings → Translation source → Configure**. Choose
+   **OpenAI-compatible API**, then the **Google Colab** preset. Every model is
+   served as `fetchjav-colab`, so only the URL and key change.
+4. Replace the URL and key with the ones printed by the notebook. Always enter
    the new key: all OpenAI-compatible presets share one saved key, so leaving
    the field empty could send another service's key to this server.
-4. When finished, run the last cell and delete the runtime.
+5. When finished, run the last cell and delete the runtime.
+
+| Model | L4 (24 GB) | T4 (16 GB) |
+|-------|------------|------------|
+| Qwen3.5-9B | FP8 (Red Hat) | 4-bit AWQ (community) |
+| Hy-MT3-7B (Tencent, made for translation) | BF16 | Does not fit |
+| Qwen2.5-7B | 4-bit AWQ | 4-bit AWQ |
+
+**Automático** picks Hy-MT3-7B on an L4 and falls back to Qwen2.5-7B on a T4.
+In a 10-line Japanese → Portuguese test on an L4 (December 2026), Hy-MT3-7B was
+the only model that kept every refusal and double negation (11 s per batch).
+Qwen3.5-9B (8 s) and Qwen2.5-7B (4 s) both reversed いやじゃないよ ("it's not that
+I don't want to"), and Qwen2.5-7B also softened やめて ("stop"). Prefer an L4.
 
 Before using it:
 
@@ -521,10 +538,20 @@ Before using it:
   Colab machine. Do not share a notebook whose output shows the key.
 - **Temporary URL:** quick tunnels are for testing and get a new URL each time.
   Update it in FetchJAV; saved translations are reused only for the same URL.
-- **Languages:** like the other API providers, it translates Japanese to English
-  or Traditional Chinese.
+- **Languages:** like the other API providers, it translates Japanese to
+  English, Traditional Chinese or Brazilian Portuguese.
 
-After editing `colab/qwen_api.py`, run `python colab/build_notebook.py`.
+After editing `colab/qwen_api.py`, `colab/build_notebook.py` or the prompt in
+`llm_translation.py`, run `python colab/build_notebook.py`.
+
+#### Portuguese subtitles
+
+Choose **Portuguese (.pt-BR.srt, needs API)** in the AI subtitle setting. The
+Japanese transcript is translated directly to Brazilian Portuguese, without
+going through English. There is no offline Portuguese model, so this option
+needs an API provider (Colab or any other); with the local translator, the
+download stops with an error before speech recognition starts. Portuguese is
+not part of the **all** option.
 
 **Local Translation Models (Offline):**
 - FuguMT (ja→en) — CC BY-SA 4.0

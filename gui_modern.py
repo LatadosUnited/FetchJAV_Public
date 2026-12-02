@@ -1472,7 +1472,7 @@ class ModernApp(
     def _subtitle_values(self):
         return [
             T('subtitle_none'), T('subtitle_ja'), T('subtitle_en'),
-            T('subtitle_zh'), T('subtitle_all'),
+            T('subtitle_zh'), T('subtitle_pt'), T('subtitle_all'),
         ]
 
     def _subtitle_pref_from_label(self, label):
@@ -1481,6 +1481,7 @@ class ModernApp(
             T('subtitle_ja'): 'ja',
             T('subtitle_en'): 'en',
             T('subtitle_zh'): 'zh',
+            T('subtitle_pt'): 'pt',
             T('subtitle_all'): 'all',
         }.get(str(label or ''), 'none')
 
@@ -1490,6 +1491,7 @@ class ModernApp(
             'ja': T('subtitle_ja'),
             'en': T('subtitle_en'),
             'zh': T('subtitle_zh'),
+            'pt': T('subtitle_pt'),
             'all': T('subtitle_all'),
         }.get(config.get_subtitle_pref(), T('subtitle_none'))
 
