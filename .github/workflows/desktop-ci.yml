@@ -17,8 +17,8 @@ on:
       - "requirements*.txt"
       - "tests/**"
       - ".github/workflows/desktop-ci.yml"
+  # Any branch: it only checks, it never publishes.
   push:
-    branches: [main, master]
     paths:
       - "desktop/**"
       - "modern_ui/**"
