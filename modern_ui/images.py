@@ -4,7 +4,6 @@ import io
 import threading
 from tkinter import font as tkfont
 from typing import Optional
-from urllib.parse import urlsplit
 
 import customtkinter as ctk
 import requests
@@ -18,6 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 import config
 from config import headers
 from locales import ui_font
+from modern_ui.browse_logic import thumbnail_request_context
 from ssl_util import SharedSSLAdapter
 
 # ── Thumbnail loader ────────────────────────────────────────────────
@@ -221,46 +221,8 @@ def _get_thumb_session() -> requests.Session:
     return _thumb_session
 
 
-def _thumbnail_request_context(url: str, site_key: str = ''):
-    """Build thumbnail headers and a domain-scoped SupJav/Hanime clearance jar."""
-    request_headers = dict(headers)
-    cookies = None
-    try:
-        parsed = urlsplit(str(url or ''))
-        host = (parsed.hostname or '').lower().rstrip('.')
-    except (TypeError, ValueError):
-        return request_headers, cookies
-
-    if 'hanime.tv' in host or 'hanime-cdn' in host:
-        request_headers['Referer'] = 'https://hanime.tv/'
-        return request_headers, cookies
-
-    if 'hanime1' in host:
-        request_headers['Referer'] = 'https://hanime1.me/'
-        return request_headers, cookies
-
-    if 'tnaflix' in host:
-        request_headers['Referer'] = 'https://www.tnaflix.com/'
-        return request_headers, cookies
-
-    trusted_supjav = (
-        str(site_key or '').lower() == 'supjav'
-        and parsed.scheme.lower() == 'https'
-        and host in {'supjav.com', 'www.supjav.com', 'img.supjav.com'}
-    )
-    if not trusted_supjav:
-        return request_headers, cookies
-
-    request_headers['Referer'] = 'https://supjav.com/'
-    override = config.get_cf_override('supjav.com') or {}
-    if override.get('ua'):
-        request_headers['User-Agent'] = override['ua']
-    if override.get('cookie'):
-        cookies = requests.cookies.RequestsCookieJar()
-        cookies.set(
-            'cf_clearance', override['cookie'], domain='.supjav.com',
-            path='/', secure=True)
-    return request_headers, cookies
+# Shared with the desktop sidecar (modern_ui/browse_logic.py).
+_thumbnail_request_context = thumbnail_request_context
 
 
 def _fit_image(img: Image.Image, target_w: int, target_h: int) -> tuple[Image.Image, int, int]:

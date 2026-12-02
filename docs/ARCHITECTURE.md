@@ -20,6 +20,8 @@ JableTV/                                   (outer wrapper repo)
     │   ├── images.py                      thumbnail + portrait fetching, CTkImage/avatar helpers
     │   ├── widgets.py                     SiteSelectorBar, ToolTip
     │   ├── sites.py                       SITES registry, sidebar nav data, fetch_page_data
+    │   ├── browse_logic.py                no Tk: page/search URLs, categories, sidebar groups, search ranking,
+    │   │                                  thumbnail headers — shared with the desktop sidecar (desktop/sidecar)
     │   ├── resources.py                   resolve_resource_path (img/, logos; dev + PyInstaller)
     │   ├── crumbs.py                      crash-log breadcrumb helper (_crumb)
     │   └── colors.py                      hex color helpers

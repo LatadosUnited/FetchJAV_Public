@@ -13,13 +13,12 @@ exits when its stdin closes, so it never outlives the desktop app.
 import argparse
 import json
 import os
-import re
 import sys
 import threading
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, urlparse
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if REPO_ROOT not in sys.path:
@@ -32,15 +31,10 @@ import locales  # noqa: E402
 import site_i18n  # noqa: E402
 from locales import T  # noqa: E402
 from M3U8Sites.M3U8Crawler import MirrorsBlockedError  # noqa: E402
-from M3U8Sites.SiteJableTV import JableTVBrowser  # noqa: E402
-from modern_ui.sites import JABLE_EN_TAG_GROUPS, MISS_AV_HEADER_NAV, SITES  # noqa: E402
+from modern_ui import browse_logic  # noqa: E402
+from modern_ui.sites import SITES  # noqa: E402
 from ssl_util import SharedSSLAdapter  # noqa: E402
-from video_identity import (  # noqa: E402
-    canonical_code,
-    detect_video_card_badges,
-    url_slug,
-    video_code,
-)
+from video_identity import detect_video_card_badges  # noqa: E402
 
 from downloads_api import Downloads, DownloadsError  # noqa: E402
 from preview_api import PreviewError, Previews  # noqa: E402
@@ -80,66 +74,30 @@ def _browser(site):
 
 
 def _page_url(site, base, page):
-    """Same pagination rules as modern_ui/browse_nav.py."""
-    browser = _browser(site)
-    if hasattr(browser, 'page_url'):
-        return browser.page_url(base, page)
-    if site == 'JableTV':
-        if '?' in base:
-            return f'{base}&from={page}'
-        return f'{base.rstrip("/")}/?from={page}'
-    raise ApiError(400, f'{site} has no pagination rule')
+    _browser(site)
+    try:
+        return browse_logic.page_url(site, base, page)
+    except ValueError as exc:
+        raise ApiError(400, str(exc))
 
 
 def _search_base(site, query):
-    """Same search URLs as modern_ui/browse_nav.py."""
-    browser = _browser(site)
-    q = quote(query, safe='')
-    if site == 'JableTV':
-        return f'https://jable.tv/search/{q}/'
-    if site == 'MissAV':
-        lang = T('missav_lang')
-        return f'https://missav.ai/{lang}/search/{q}' if lang else f'https://missav.ai/search/{q}'
-    if site == 'SupJav':
-        return browser.search_url(query, lang=T('supjav_lang'))
-    if hasattr(browser, 'search_url'):
-        return browser.search_url(query)
-    raise ApiError(400, f'{site} does not support search')
-
-
-def _fetch_categories(site):
-    browser = _browser(site)
-    lang = {'MissAV': T('missav_lang'), 'SupJav': T('supjav_lang')}.get(site)
-    if lang is not None:
-        try:
-            return browser.fetch_categories(lang=lang) or []
-        except TypeError:
-            pass
-    return browser.fetch_categories() or []
+    _browser(site)
+    try:
+        return browse_logic.search_url(site, query)
+    except ValueError as exc:
+        raise ApiError(400, str(exc))
 
 
 def _sidebar_groups(site):
-    """Tag groups for the left sidebar, as modern_ui/browse_nav.py builds them."""
-    groups = []
+    """Tag groups for the left sidebar, as the customtkinter app shows them."""
+    _browser(site)
+    cats = browse_logic.fetch_categories(site) if browse_logic.sidebar_uses_categories(site) else ()
+    groups = browse_logic.sidebar_tag_groups(site, cats)
     if site == 'JableTV':
-        groups.append((T('sidebar_popular_tags'), [
-            (name, JableTVBrowser.tag_url(slug)) for name, slug in JABLE_EN_TAG_GROUPS]))
-        for group, tags in JableTVBrowser.SIDEBAR_TAGS.items():
-            groups.append((
-                site_i18n.loc(site_i18n.TAG_GROUPS, group, group),
-                [(site_i18n.loc(site_i18n.TAGS, slug, name), JableTVBrowser.tag_url(slug))
-                 for name, slug in tags]))
-    elif site == 'TnaFlix':
-        browser = _browser(site)
-        groups.extend(getattr(browser, 'SIDEBAR_TAG_GROUPS', {}).items())
-    else:
-        if site == 'MissAV':
-            groups.extend(MISS_AV_HEADER_NAV)
-        groups.append((T('sidebar_categories'), [
-            (c.get('name', ''), c.get('url', ''))
-            for c in _fetch_categories(site) if c.get('url')]))
+        groups = [(site_i18n.loc(site_i18n.TAG_GROUPS, name, name), items) for name, items in groups]
     return [
-        {'name': name, 'items': [{'name': n, 'url': u} for n, u in items]}
+        {'name': name, 'items': [{'name': n, 'url': u} for n, u, _slug in items]}
         for name, items in groups if items
     ]
 
@@ -169,37 +127,7 @@ def _fetch_videos(site, url):
     ]
 
 
-def _rank_search_results(videos, query):
-    """Exact code / title matches first, the rest in the site's order.
-
-    Same rules as modern_ui/browse_nav._rank_search_results.
-    """
-    q = str(query or '').strip()
-    if not videos or not q:
-        return list(videos or [])
-    target_code = canonical_code(q).strip().casefold()
-    norm_query = re.sub(r'[^a-zA-Z0-9]', '', q.lower())
-
-    def score(item):
-        v_title = str(item.get('title', '') or '').strip()
-        v_url = str(item.get('url', '') or '').strip()
-        v_slug = url_slug(v_url).casefold()
-        v_c = (video_code(item) or canonical_code(v_title) or canonical_code(v_url) or '').casefold()
-        if target_code and (v_slug == target_code or v_slug.startswith(f'{target_code}-')
-                            or v_slug.startswith(f'{target_code}_')):
-            return 0
-        if target_code and v_title.lower().startswith(target_code):
-            return 1
-        if target_code and v_c == target_code:
-            return 2
-        norm_title = re.sub(r'[^a-zA-Z0-9]', '', v_title.lower())
-        if norm_query and norm_title == norm_query:
-            return 3
-        if norm_query and norm_title.startswith(norm_query):
-            return 4
-        return 5
-
-    return sorted(videos, key=score)
+_rank_search_results = browse_logic.rank_search_results
 
 
 def _search_all(query, page):
@@ -208,8 +136,7 @@ def _search_all(query, page):
     As modern_ui/browse_nav._load_page_all_sites, each video carries the site
     it came from. Sites that fail or are blocked are listed in "failed".
     """
-    inactive = set(config.get_inactive_sites())
-    keys = [k for k in SITES if k not in inactive] or list(SITES)
+    keys = browse_logic.active_site_keys(config.get_inactive_sites())
     jobs = {}
     for key in keys:
         try:
@@ -233,26 +160,14 @@ def _search_all(query, page):
 
 
 def _thumb_request(url):
-    """Headers and cookies for a cover, as modern_ui/images._thumbnail_request_context."""
-    hdrs = dict(config.headers)
+    """Headers and cookies for a cover, as the customtkinter app sends them.
+
+    The UI does not say which listing a cover came from, so a cover on a
+    SupJav host counts as a SupJav one.
+    """
     host = (urlparse(url).hostname or '').lower().rstrip('.')
-    cookies = None
-    if 'hanime.tv' in host or 'hanime-cdn' in host:
-        hdrs['Referer'] = 'https://hanime.tv/'
-    elif 'hanime1' in host:
-        hdrs['Referer'] = 'https://hanime1.me/'
-    elif 'tnaflix' in host:
-        hdrs['Referer'] = 'https://www.tnaflix.com/'
-    elif host in {'supjav.com', 'www.supjav.com', 'img.supjav.com'}:
-        hdrs['Referer'] = 'https://supjav.com/'
-        override = config.get_cf_override('supjav.com') or {}
-        if override.get('ua'):
-            hdrs['User-Agent'] = override['ua']
-        if override.get('cookie'):
-            cookies = requests.cookies.RequestsCookieJar()
-            cookies.set('cf_clearance', override['cookie'], domain='.supjav.com',
-                        path='/', secure=True)
-    return hdrs, cookies
+    site_key = 'SupJav' if host in browse_logic.SUPJAV_THUMB_HOSTS else ''
+    return browse_logic.thumbnail_request_context(url, site_key)
 
 
 def _require(params, name):
@@ -364,7 +279,10 @@ def make_handler(token):
 
         def r_categories(self, params):
             site = _require(params, 'site')
-            cats = _fetch_categories(site)
+            _browser(site)
+            cats, failed = browse_logic.load_categories(site)
+            if failed and not cats:
+                raise ApiError(502, 'categories could not be loaded')
             self._send_json(200, {'categories': [
                 {'name': c.get('name', ''), 'url': c.get('url', ''),
                  'count': c.get('count', 0)}

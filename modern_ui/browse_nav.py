@@ -4,7 +4,6 @@ search, Hanime1 filters, entity pages (actress/director/studio/tag) and sidebar.
 Mixed into gui_modern.ModernApp; methods rely on attributes ModernApp sets up.
 """
 
-import re
 import threading
 import tkinter as tk
 
@@ -14,10 +13,7 @@ import config
 import site_i18n
 from M3U8Sites.M3U8Crawler import MirrorsBlockedError
 from M3U8Sites.SiteHanime1 import HANIME1_FILTER_TAG_GROUPS, Hanime1Browser
-from M3U8Sites.SiteHanimeTV import HanimeTVBrowser
 from M3U8Sites.SiteJableTV import JableTVBrowser
-from M3U8Sites.SiteMissAV import MissAVBrowser
-from M3U8Sites.SiteSupJav import SupJavBrowser
 from M3U8Sites.SiteTnaFlix import TnaFlixBrowser
 from locales import T, ui_font
 from ui_theme import (
@@ -28,10 +24,8 @@ from ui_theme import (
 )
 
 from modern_ui.crumbs import _crumb
-from modern_ui.sites import (
-    SITES, _ALL_SITE_KEYS, JABLE_EN_TAG_GROUPS, MISS_AV_HEADER_NAV,
-    fetch_page_data,
-)
+from modern_ui import browse_logic
+from modern_ui.sites import SITES, fetch_page_data
 from modern_ui.widgets import SiteSelectorBar, ToolTip
 
 
@@ -356,26 +350,9 @@ class BrowseNavMixin:
         my_req = self._page_req
         my_gen = self._build_gen
         site_key = self._site_key
-        browser = SITES[site_key]['browser']
-        missav_lang = T('missav_lang')
-        supjav_lang = T('supjav_lang')
 
         def _fetch():
-            failed = False
-            try:
-                if site_key == 'MissAV':
-                    cats = browser.fetch_categories(lang=missav_lang)
-                elif site_key == 'SupJav':
-                    cats = browser.fetch_categories(lang=supjav_lang)
-                else:
-                    cats = browser.fetch_categories()
-            except Exception:
-                failed = True
-                cats = []
-            if not cats and hasattr(browser, 'HOMEPAGE_SECTIONS'):
-                cats = [{'name': site_i18n.loc(site_i18n.CATEGORY_I18N, url, name),
-                         'url': url, 'count': 0, 'section': True}
-                        for name, url in browser.HOMEPAGE_SECTIONS]
+            cats, failed = browse_logic.load_categories(site_key)
 
             def _apply():
                 if self._is_closing or my_req != self._page_req or my_gen != self._build_gen:
@@ -430,21 +407,7 @@ class BrowseNavMixin:
         browser = SITES[site_key]['browser']
         base = self._current_base_url
         page_snapshot = self._page
-        if hasattr(browser, 'page_url'):
-            url = browser.page_url(base, page_snapshot)
-        elif site_key == 'JableTV':
-            if '?' in base:
-                url = f'{base}&from={page_snapshot}'
-            else:
-                url = f'{base.rstrip("/")}/?from={page_snapshot}'
-        elif site_key == 'SupJav':
-            url = SupJavBrowser.page_url(base, page_snapshot)
-        elif site_key == 'HanimeTV':
-            url = HanimeTVBrowser.page_url(base, page_snapshot)
-        elif site_key == 'Hanime1':
-            url = Hanime1Browser.page_url(base, page_snapshot)
-        else:
-            url = MissAVBrowser.page_url(base, page_snapshot)
+        url = browse_logic.page_url(site_key, base, page_snapshot)
 
         def _fetch():
             blocked = False
@@ -462,25 +425,7 @@ class BrowseNavMixin:
 
     def _search_all_page_url(self, site_key: str, query: str, page: int) -> str:
         """Build a paginated search URL for one site in Search From All mode."""
-        from urllib.parse import quote
-        if site_key == 'JableTV':
-            base = f'https://jable.tv/search/{query}/'
-            if page <= 1:
-                return base
-            return f'{base.rstrip("/")}/?from={page}'
-        if site_key == 'SupJav':
-            base = SupJavBrowser.search_url(query, lang=T('supjav_lang'))
-            return SupJavBrowser.page_url(base, page)
-        if site_key == 'HanimeTV':
-            base = HanimeTVBrowser.search_url(query)
-            return HanimeTVBrowser.page_url(base, page)
-        if site_key == 'Hanime1':
-            base = Hanime1Browser.search_url(query)
-            return Hanime1Browser.page_url(base, page)
-        lang = T('missav_lang')
-        eq = quote(query, safe='')
-        base = f'https://missav.ai/{lang}/search/{eq}' if lang else f'https://missav.ai/search/{eq}'
-        return MissAVBrowser.page_url(base, page)
+        return browse_logic.search_page_url(site_key, query, page)
 
     def _load_page_all_sites(self):
         """Search From All: fetch the same query from every site in parallel and
@@ -507,7 +452,7 @@ class BrowseNavMixin:
                 merged.extend(videos)
 
         threads = []
-        target_search_all_sites = [k for k in _ALL_SITE_KEYS if k not in getattr(self, '_inactive_sites', set())] or list(_ALL_SITE_KEYS)
+        target_search_all_sites = browse_logic.active_site_keys(getattr(self, '_inactive_sites', set()))
         for site_key in target_search_all_sites:
             try:
                 url = self._search_all_page_url(site_key, query, page_snapshot)
@@ -547,39 +492,7 @@ class BrowseNavMixin:
     def _rank_search_results(self, videos: list[dict], query: str) -> list[dict]:
         """Rank search results so exact video code / title matches appear first,
         while maintaining recency/original order for tag and keyword matches."""
-        q = str(query or '').strip()
-        if not videos or not q:
-            return list(videos or [])
-        from video_identity import canonical_code, video_code, url_slug
-        target_code = canonical_code(q).strip().casefold()
-        norm_query = re.sub(r'[^a-zA-Z0-9]', '', q.lower())
-
-        def _score(item):
-            v_title = str(item.get('title', '') or '').strip()
-            v_url = str(item.get('url', '') or '').strip()
-            v_slug = url_slug(v_url).casefold()
-            v_c = (video_code(item) or canonical_code(v_title) or canonical_code(v_url) or '').casefold()
-
-            # 0. URL slug exact match (e.g. /videos/ssis-001/)
-            if target_code and (v_slug == target_code or v_slug.startswith(f'{target_code}-') or v_slug.startswith(f'{target_code}_')):
-                return 0
-            # 1. Title starts with exact code (e.g. 'SSIS-001 Beautiful Debut...')
-            if target_code and v_title.lower().startswith(target_code):
-                return 1
-            # 2. Exact code match in video metadata
-            if target_code and v_c == target_code:
-                return 2
-            # 3. Exact normalized title match
-            norm_title = re.sub(r'[^a-zA-Z0-9]', '', v_title.lower())
-            if norm_query and norm_title == norm_query:
-                return 3
-            # 4. Title starts with query
-            if norm_query and norm_title.startswith(norm_query):
-                return 4
-            # 5. General match (preserve original recency order)
-            return 5
-
-        return sorted(videos, key=_score)
+        return browse_logic.rank_search_results(videos, query)
 
     def _rebuild_site_selector(self):
         inactive = getattr(self, '_inactive_sites', set())
@@ -1061,7 +974,6 @@ class BrowseNavMixin:
             self._select_tab('browse')
         if getattr(self, '_browse_mode', 'grid') != 'grid':
             self._set_browse_mode('grid')
-        from urllib.parse import quote
         self._entity_prev_base_url = ''
         self._entity_prev_cat = ''
         self._entity_prev_from_preview = False
@@ -1079,27 +991,12 @@ class BrowseNavMixin:
         else:
             self._search_all_active = False
             self._search_all_query = ''
-            if self._site_key == 'JableTV':
-                # JableTV only serves search results from the raw path form
-                # (/search/<name>/); the ?q= form returns an empty grid.
-                self._current_base_url = f'https://jable.tv/search/{q}/'
-            elif self._site_key == 'SupJav':
-                self._current_base_url = SupJavBrowser.search_url(q, lang=T('supjav_lang'))
-            elif self._site_key == 'HanimeTV':
-                self._current_base_url = HanimeTVBrowser.search_url(q)
-            elif self._site_key == 'Hanime1':
+            if self._site_key == 'Hanime1':
+                # Hanime1's search is one of its filters.
                 self._hanime_filter_state['query'] = q
                 self._apply_hanime_filter_state()
                 return
-            elif self._site_key == 'TnaFlix':
-                self._current_base_url = TnaFlixBrowser.search_url(q)
-            else:
-                lang = T('missav_lang')
-                eq = quote(q, safe='')
-                if lang:
-                    self._current_base_url = f'https://missav.ai/{lang}/search/{eq}'
-                else:
-                    self._current_base_url = f'https://missav.ai/search/{eq}'
+            self._current_base_url = browse_logic.search_url(self._site_key, q)
         self._page = 1
         self._last_loaded_page = 1
         self._has_next = True
@@ -1141,25 +1038,7 @@ class BrowseNavMixin:
 
     def _site_search_url(self, query, site_key=None):
         """Build a search listing URL for a site (defaults to the current site)."""
-        site_key = site_key or self._site_key
-        query = (query or '').strip()
-        if not query:
-            return ''
-        from urllib.parse import quote
-        if site_key == 'JableTV':
-            # jable.tv only serves search results for a raw (unencoded) path.
-            return f'https://jable.tv/search/{query}/'
-        if site_key == 'SupJav':
-            return SupJavBrowser.search_url(query, lang=T('supjav_lang'))
-        if site_key == 'HanimeTV':
-            return HanimeTVBrowser.search_url(query)
-        if site_key == 'Hanime1':
-            return Hanime1Browser.search_url(query)
-        if site_key == 'TnaFlix':
-            return TnaFlixBrowser.search_url(query)
-        lang = T('missav_lang')
-        q = quote(query, safe='')
-        return f'https://missav.ai/{lang}/search/{q}' if lang else f'https://missav.ai/search/{q}'
+        return browse_logic.search_url(site_key or self._site_key, query)
 
     def _entity_listing_url(self, kind, name):
         """Build a browse URL that lists everything for an actress / director /
@@ -1481,75 +1360,26 @@ class BrowseNavMixin:
         # Each entry is (display_name, url, slug_or_''); an empty slug means the
         # button navigates to a category/page, otherwise it opens a tag page.
         # All groups start collapsed; they only expand when the header is toggled.
-        if self._site_key == 'JableTV':
-            tags_by_group = {
-                T('sidebar_popular_tags'): [
-                    (en_name, JableTVBrowser.tag_url(slug), slug)
-                    for en_name, slug in JABLE_EN_TAG_GROUPS
-                ]
-            }
-            for group_name, tag_list in JableTVBrowser.SIDEBAR_TAGS.items():
-                tags_by_group[group_name] = [
-                    (site_i18n.loc(site_i18n.TAGS, slug, name),
-                     JableTVBrowser.tag_url(slug),
-                     slug)
-                    for name, slug in tag_list
-                ]
-        elif self._site_key == 'TnaFlix':
-            tags_by_group = {}
-            for group_name, tag_list in getattr(TnaFlixBrowser, 'SIDEBAR_TAG_GROUPS', {}).items():
-                tags_by_group[group_name] = [(name, url, '') for name, url in tag_list]
-        elif self._site_key == 'MissAV':
-            tags_by_group = {}
-            for nav_label, nav_items in MISS_AV_HEADER_NAV:
-                tags_by_group[nav_label] = [(name, url, '') for name, url in nav_items]
-            cached = getattr(self, '_cached_sidebar_cats', None)
-            if cached is not None:
-                tags_by_group[T('sidebar_categories')] = [(c['name'], c['url'], '') for c in cached]
-            else:
-                tags_by_group[T('sidebar_categories')] = []
-                _site_key_for_bg = self._site_key
-                _lang_for_bg = T('missav_lang')
-                _my_gen = self._build_gen
-                def _fetch_sidebar_cats_bg(_sk=_site_key_for_bg, _lang=_lang_for_bg):
-                    try:
-                        cats = SITES[_sk]['browser'].fetch_categories(lang=_lang)
-                    except Exception:
-                        cats = []
-                    def _apply():
-                        if self._is_closing or _my_gen != self._build_gen:
-                            return
-                        self._cached_sidebar_cats = cats
-                        self._rebuild_sidebar()
-                    self._ui(_apply, gen=_my_gen)
-                threading.Thread(target=_fetch_sidebar_cats_bg, daemon=True).start()
-        else:
-            tags_by_group = {}
-            cached = getattr(self, '_cached_sidebar_cats', None)
-            if cached is not None:
-                tags_by_group[T('sidebar_categories')] = [(c['name'], c['url'], '') for c in cached]
-            else:
-                tags_by_group[T('sidebar_categories')] = []
-                _site_key_for_bg = self._site_key
-                _lang_for_bg = T('supjav_lang')
-                _my_gen = self._build_gen
-                def _fetch_sidebar_cats_bg(_sk=_site_key_for_bg, _lang=_lang_for_bg):
-                    try:
-                        cats = SITES[_sk]['browser'].fetch_categories(lang=_lang)
-                    except TypeError:
-                        try:
-                            cats = SITES[_sk]['browser'].fetch_categories()
-                        except Exception:
-                            cats = []
-                    except Exception:
-                        cats = []
-                    def _apply():
-                        if self._is_closing or _my_gen != self._build_gen:
-                            return
-                        self._cached_sidebar_cats = cats
-                        self._rebuild_sidebar()
-                    self._ui(_apply, gen=_my_gen)
-                threading.Thread(target=_fetch_sidebar_cats_bg, daemon=True).start()
+        site_key = self._site_key
+        cached = getattr(self, '_cached_sidebar_cats', None)
+        if browse_logic.sidebar_uses_categories(site_key) and cached is None:
+            # Show the fixed groups now; the categories arrive in the background.
+            _my_gen = self._build_gen
+
+            def _fetch_sidebar_cats_bg(_sk=site_key):
+                try:
+                    cats = browse_logic.fetch_categories(_sk)
+                except Exception:
+                    cats = []
+
+                def _apply():
+                    if self._is_closing or _my_gen != self._build_gen:
+                        return
+                    self._cached_sidebar_cats = cats
+                    self._rebuild_sidebar()
+                self._ui(_apply, gen=_my_gen)
+            threading.Thread(target=_fetch_sidebar_cats_bg, daemon=True).start()
+        tags_by_group = dict(browse_logic.sidebar_tag_groups(site_key, cached or ()))
 
         self._rebuild_sidebar_tags(tags_by_group)
 
