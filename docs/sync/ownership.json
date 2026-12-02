@@ -32,7 +32,12 @@
     "tests/test_saved_videos.py",
     "tests/test_hot_reload.py",
     "tests/test_subtitle_system.py",
-    "tests/test_video_preview.py"
+    "tests/test_video_preview.py",
+    "applog.py",
+    "subtitle_common.py",
+    "srt_format.py",
+    "asr_output.py",
+    "subtitle_provenance.py"
   ],
   "upstream_owned": [
     "ssl_util.py",

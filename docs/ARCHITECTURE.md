@@ -45,6 +45,9 @@ JableTV/                                   (outer wrapper repo)
     ├── M3U8Sites/                         scraper/site adapters — shared (3-way merge)
     ├── config.py                          settings + history helpers — shared
     ├── gui.py / jable_smalltool.py / main.py / subtitle_engine.py  shared
+    ├── subtitle_common.py / srt_format.py / asr_output.py / subtitle_provenance.py
+    │                                      split out of subtitle_engine.py (re-exported there) — fetchjav-owned
+    ├── applog.py                          log file for recovered failures (%APPDATA%\FetchJAV\logs) — fetchjav-owned
     ├── locales.py                         i18n strings — shared (conflict-prone)
     ├── crashlog.py                        diagnostics — shared (conflict-prone)
     ├── tests/                             pytest suite (670 tests) — mix of owned/shared
@@ -99,3 +102,11 @@ These are the FetchJAV deliverables that the sync must always preserve:
   `SiteSelectorBar`/`ToolTip` inside its `gui_modern.py`. FetchJAV moved them to
   `modern_ui/`, so upstream fixes to those blocks must be ported by hand into
   the matching `modern_ui/*.py` module.
+- Likewise, `subtitle_engine.py` stays shared but FetchJAV moved its
+  side-effect-free parts out: types and errors (`subtitle_common.py`), SRT
+  reading/writing (`srt_format.py`), recognizer-output parsing and VAD windows
+  (`asr_output.py`) and subtitle provenance (`subtitle_provenance.py`). An
+  upstream change to one of those functions shows up as a conflict in
+  `subtitle_engine.py` and must be ported into the matching module. Only code
+  the tests never monkeypatch was moved: what they patch must stay in
+  `subtitle_engine.py`, or the patches would stop reaching the callers.
