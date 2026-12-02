@@ -10,6 +10,7 @@ import sys
 import threading
 
 import config
+from app_origin import allowed_origin
 from metadata_fetcher import fetch_video_metadata
 from modern_ui import preview_logic as pl
 from modern_ui.sites import SITES
@@ -40,7 +41,7 @@ class PreviewError(Exception):
 
 class Previews:
     def __init__(self):
-        self._proxy = PreviewProxyServer(allow_origin='*')
+        self._proxy = PreviewProxyServer(allow_origin=allowed_origin)
         self._lock = threading.Lock()
 
     def open(self, video):

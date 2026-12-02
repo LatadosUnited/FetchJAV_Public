@@ -145,3 +145,4 @@ jobs:
           tests/test_preview_logic.py
           tests/test_download_queue.py
           tests/test_applog.py
+          tests/test_desktop_api_security.py

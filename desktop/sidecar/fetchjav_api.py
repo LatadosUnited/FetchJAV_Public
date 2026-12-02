@@ -11,14 +11,17 @@ exits when its stdin closes, so it never outlives the desktop app.
 """
 
 import argparse
+import hmac
+import ipaddress
 import json
 import os
+import socket
 import sys
 import threading
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if REPO_ROOT not in sys.path:
@@ -37,6 +40,7 @@ from modern_ui.sites import SITES  # noqa: E402
 from ssl_util import SharedSSLAdapter  # noqa: E402
 from video_identity import detect_video_card_badges  # noqa: E402
 
+from app_origin import allowed_origin  # noqa: E402
 from downloads_api import Downloads, DownloadsError  # noqa: E402
 from preview_api import PreviewError, Previews  # noqa: E402
 from settings_api import Settings, SettingsError  # noqa: E402
@@ -49,6 +53,7 @@ locales.set_lang(config.get_ui_lang() or 'en')
 
 API_VERSION = 1
 MAX_THUMB_BYTES = 8 * 1024 * 1024
+MAX_THUMB_REDIRECTS = 3
 MAX_BODY_BYTES = 1024 * 1024
 
 DOWNLOADS = None  # Downloads, created in main()
@@ -171,6 +176,46 @@ def _thumb_request(url):
     return browse_logic.thumbnail_request_context(url, site_key)
 
 
+def _resolve(host, port):
+    """Addresses `host` resolves to (separate so tests can stand in for DNS)."""
+    return socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+
+
+def _check_public_https(url):
+    """Reject a cover URL that is not https or points inside this machine or network.
+
+    /thumb fetches the URL it is given; without this, anything holding the
+    token could make it read 127.0.0.1 or the local network.
+    """
+    parts = urlparse(url)
+    if parts.scheme != 'https' or not parts.hostname:
+        raise ApiError(400, 'only https thumbnails are proxied')
+    try:
+        infos = _resolve(parts.hostname, parts.port or 443)
+    except (OSError, UnicodeError):
+        raise ApiError(502, 'thumbnail host not found')
+    for info in infos:
+        address = ipaddress.ip_address(info[4][0].split('%', 1)[0])
+        if not address.is_global:
+            raise ApiError(400, 'thumbnail host is not public')
+
+
+def _fetch_thumbnail(url):
+    """GET a cover, following up to MAX_THUMB_REDIRECTS redirects, each checked."""
+    for _hop in range(MAX_THUMB_REDIRECTS + 1):
+        _check_public_https(url)
+        hdrs, cookies = _thumb_request(url)
+        r = _thumb_session.get(url, headers=hdrs, cookies=cookies, timeout=20,
+                               stream=True, allow_redirects=False)
+        location = r.headers.get('Location')
+        if r.is_redirect and location:
+            r.close()
+            url = urljoin(url, location)
+            continue
+        return r
+    raise ApiError(502, 'thumbnail redirected too many times')
+
+
 def _require(params, name):
     value = (params.get(name) or [''])[0].strip()
     if not value:
@@ -195,7 +240,12 @@ def make_handler(token):
             sys.stderr.write('[api] ' + line + '\n')
 
         def _cors(self):
-            self.send_header('Access-Control-Allow-Origin', '*')
+            # Only the app's own WebView may read replies from script.
+            self.send_header('Vary', 'Origin')
+            origin = allowed_origin(self.headers.get('Origin'))
+            if not origin:
+                return
+            self.send_header('Access-Control-Allow-Origin', origin)
             self.send_header('Access-Control-Allow-Headers', 'X-FetchJAV-Token, Content-Type')
             self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
 
@@ -223,7 +273,7 @@ def make_handler(token):
             parsed = urlparse(self.path)
             params = parse_qs(parsed.query)
             supplied = self.headers.get('X-FetchJAV-Token') or (params.get('token') or [''])[0]
-            if supplied != token:
+            if not hmac.compare_digest(supplied.encode('utf-8'), token.encode('utf-8')):
                 self._send_json(401, {'error': 'bad token'})
                 return
             try:
@@ -320,11 +370,7 @@ def make_handler(token):
 
         def r_thumb(self, params):
             """Proxy a thumbnail so the WebView gets it with the right headers."""
-            url = _require(params, 'url')
-            if urlparse(url).scheme != 'https':
-                raise ApiError(400, 'only https thumbnails are proxied')
-            hdrs, cookies = _thumb_request(url)
-            r = _thumb_session.get(url, headers=hdrs, cookies=cookies, timeout=20, stream=True)
+            r = _fetch_thumbnail(_require(params, 'url'))
             ctype = r.headers.get('Content-Type', '')
             if r.status_code != 200 or not ctype.startswith('image/'):
                 raise ApiError(502, f'thumbnail fetch failed ({r.status_code})')

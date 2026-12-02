@@ -288,9 +288,11 @@ class SegmentCache:
 class PreviewProxyServer:
     """A high-performance localhost media proxy with LRU caching and lookahead prefetching."""
 
-    def __init__(self, allow_origin: Optional[str] = None):
+    def __init__(self, allow_origin=None):
         # Set by the desktop app so its WebView (another origin) may read the
         # stream with hls.js; the Tk app plays through VLC and leaves it off.
+        # Either a fixed origin string, or a function that gets the request's
+        # Origin header and returns the origin to allow ('' for none).
         self.allow_origin = allow_origin
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
@@ -327,8 +329,14 @@ class PreviewProxyServer:
             def do_HEAD(self):
                 owner._handle(self, send_body=False)
 
+            def _cors_origin(self):
+                rule = owner.allow_origin
+                if callable(rule):
+                    return rule(self.headers.get('Origin')) or ''
+                return rule or ''
+
             def do_OPTIONS(self):
-                if not owner.allow_origin:
+                if not self._cors_origin():
                     self.send_response(405)
                     self.send_header('Content-Length', '0')
                     self.end_headers()
@@ -340,8 +348,11 @@ class PreviewProxyServer:
                 self.end_headers()
 
             def end_headers(self):
-                if owner.allow_origin:
-                    self.send_header('Access-Control-Allow-Origin', owner.allow_origin)
+                if callable(owner.allow_origin):
+                    self.send_header('Vary', 'Origin')
+                origin = self._cors_origin()
+                if origin:
+                    self.send_header('Access-Control-Allow-Origin', origin)
                     self.send_header(
                         'Access-Control-Expose-Headers',
                         'Content-Length, Content-Range, Accept-Ranges')
