@@ -78,10 +78,10 @@ class MoreCandidatesTest(_TempAppData):
             {'url': 'https://jable.tv/videos/cur/', 'title': 'Current'},
         ]
         body = {'video': {'url': 'https://jable.tv/videos/cur/'}, 'site': 'JableTV', 'pool': pool}
-        _v, _s, _all, cands, _add = Previews._candidates(dict(body, all_sites=False))
-        self.assertEqual([c['url'] for c in cands], ['https://jable.tv/videos/a-1/'])
-        _v, _s, _all, cands, _add = Previews._candidates(dict(body, all_sites=True))
-        self.assertEqual(len(cands), 2)  # never the open video itself
+        _v, _s, _all, pool = Previews._candidates(dict(body, all_sites=False))
+        self.assertEqual([c['url'] for c in pool.items], ['https://jable.tv/videos/a-1/'])
+        _v, _s, _all, pool = Previews._candidates(dict(body, all_sites=True))
+        self.assertEqual(len(pool), 2)  # never the open video itself
 
     def test_series_sorted_by_part(self):
         video = {'url': 'https://hanime.tv/videos/hentai/show-2', 'title': 'Some Show 2'}

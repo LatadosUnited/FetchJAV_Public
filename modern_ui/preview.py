@@ -3,7 +3,6 @@
 Mixed into gui_modern.ModernApp; methods rely on attributes ModernApp sets up.
 """
 
-import re
 import threading
 import tkinter as tk
 
@@ -23,13 +22,12 @@ from video_identity import (
     detect_video_card_badges as _detect_video_card_badges,
     extract_series_info,
     is_same_series,
-    video_code,
 )
 from video_preview import PreviewSource, resolve_preview_source
 
+from modern_ui import preview_logic as pl
 from modern_ui.colors import _brighten, _dim_color
 from modern_ui.images import _fetch_actress_portrait, _make_circular_avatar
-from modern_ui.sites import SITES
 from modern_ui.widgets import ToolTip
 
 
@@ -104,42 +102,16 @@ class PreviewMixin:
                     pass
 
         # Related-video cross-search (MissAV / SupJav) to feed the recommendation rows
-        title_or_url = f"{video.get('title', '')} {video.get('url', '')} {source.page_url}"
-        m = re.search(r'([a-zA-Z]{2,6}-\d{3,5})', title_or_url, re.IGNORECASE)
-        code = m.group(1).upper() if m else ''
+        code = pl.code_in_text(f"{video.get('title', '')} {video.get('url', '')} {source.page_url}")
         if code:
-            related = []
-            seen = set()
-            try:
-                from M3U8Sites.SiteSupJav import SupJavBrowser
-                for rv in SupJavBrowser.search(code) or []:
-                    if not isinstance(rv, dict):
-                        continue
-                    u = rv.get('url', '')
-                    if u and u not in seen:
-                        seen.add(u)
-                        related.append(rv)
-            except Exception:
-                pass
-            if related:
-                self._preview_video['related_vids'] = related
+            related = pl.CandidatePool(all_sites=True)
+            related.add_search(['SupJav'], code)
+            if related.items:
+                self._preview_video['related_vids'] = related.items
 
     def _preview_list(self, *keys):
         """Collect unique, non-empty values across several metadata keys."""
-        v_dict = getattr(self, '_preview_video', {}) or {}
-        vals = []
-        for k in keys:
-            raw = v_dict.get(k)
-            if isinstance(raw, (list, tuple, set)):
-                for x in raw:
-                    s = str(x).strip()
-                    if s and s not in vals:
-                        vals.append(s)
-            else:
-                s = str(raw or '').strip()
-                if s and s not in vals:
-                    vals.append(s)
-        return vals
+        return pl.metadata_values(getattr(self, '_preview_video', {}) or {}, *keys)
 
     def _preview_info_payload(self) -> dict:
         """Current values for the preview info card (shared by render + refresh)."""
@@ -376,32 +348,12 @@ class PreviewMixin:
 
     def _video_tag_set(self, v) -> set:
         """Normalized lowercase tag set for a video dict (any of the tag keys)."""
-        out = set()
-        if not isinstance(v, dict):
-            return out
-        for k in ('tags', 'categories', 'keywords'):
-            raw = v.get(k)
-            if isinstance(raw, (list, tuple, set)):
-                for x in raw:
-                    s = str(x).strip().lower()
-                    if s:
-                        out.add(s)
-            elif raw:
-                for part in str(raw).split(','):
-                    s = part.strip().lower()
-                    if s:
-                        out.add(s)
-        return out
+        return pl.tag_set(v) if isinstance(v, dict) else set()
 
     def _rank_category_pool(self, pool):
         """Sort candidate videos by how many tags they share with the current
         video, tie-broken by the original rotation order."""
-        cur_tags = self._video_tag_set(getattr(self, '_preview_video', {}))
-
-        def _score(c):
-            return (-len((c.get('_tag_set') or set()) & cur_tags), c.get('_tag_order', 0))
-
-        return sorted(pool, key=_score)
+        return pl.rank_by_shared_tags(pool, pl.tag_list(getattr(self, '_preview_video', {}) or {}))
 
     def _render_more_category_cards(self, cat_grid, display_vids, gen):
         """Render (or re-render) the 3 'More from this category' cards."""
@@ -630,13 +582,7 @@ class PreviewMixin:
         cur_url = (getattr(self, '_preview_video', {}) or {}).get('url', '')
 
         # Sort series videos by their part number ascending (1, 2, 3...)
-        def _series_sort_key(v):
-            part = v.get('_series_part', 0)
-            if not part:
-                _, part, _ = extract_series_info(v)
-            return (part if part > 0 else 999999, str(v.get('title', '')))
-
-        sorted_vids = sorted(series_vids, key=_series_sort_key)
+        sorted_vids = sorted(series_vids, key=pl.series_sort_key)
 
         try:
             for child in series_grid.winfo_children():
@@ -890,65 +836,12 @@ class PreviewMixin:
             site_key = getattr(self, '_site_key', 'MissAV')
             cur_vid = getattr(self, '_preview_video', {}) or {}
             is_search_all = bool(getattr(self, '_search_all_mode', False) or getattr(self, '_search_all_active', False))
-            target_sites = list(SITES.keys()) if is_search_all else [site_key]
-            new_found = []
-
-            # 1. If HanimeTV in target_sites or (is_search_all and current video is HanimeTV)
-            if 'HanimeTV' in target_sites or (not is_search_all and (site_key == 'HanimeTV' or 'hanime.tv' in str(cur_vid.get('url', '')).lower())):
-                try:
-                    from M3U8Sites.SiteHanimeTV import _load_catalog, _load_duration_cache
-                    cat = _load_catalog()
-                    dur_cache = _load_duration_cache()
-                    for item in cat:
-                        slug = str(item.get('slug') or '')
-                        name = item.get('name') or slug
-                        cand_url = f'https://hanime.tv/videos/hentai/{slug}'
-                        if cand_url in seen_urls:
-                            continue
-                        cand = {
-                            'title': name,
-                            'url': cand_url,
-                            'thumbnail': item.get('poster_url') or item.get('cover_url') or '',
-                            'img': item.get('poster_url') or item.get('cover_url') or '',
-                            'duration': dur_cache.get(slug) or '',
-                            'site_name': 'HanimeTV',
-                        }
-                        if is_same_series(cand, cur_vid):
-                            _, p_num, p_lbl = extract_series_info(cand)
-                            cand['_series_part'] = p_num
-                            cand['_series_label'] = p_lbl
-                            seen_urls.add(cand_url)
-                            new_found.append(cand)
-                except Exception:
-                    pass
-
-            # 2. General site search across target sites
-            for s_key in target_sites:
-                if s_key == 'HanimeTV':
-                    continue  # Already handled via in-memory catalog
-                browser_cls = SITES.get(s_key, {}).get('browser')
-                if browser_cls and hasattr(browser_cls, 'search'):
-                    search_terms = [series_base]
-                    words = series_base.split()
-                    if len(words) >= 3:
-                        search_terms.append(' '.join(words[:2]))
-                    for term in search_terms:
-                        try:
-                            extra_vids = browser_cls.search(term)
-                        except Exception:
-                            extra_vids = []
-                        if isinstance(extra_vids, list):
-                            for ev in extra_vids:
-                                if not isinstance(ev, dict):
-                                    continue
-                                ev_url = (ev.get('url') or ev.get('page_url') or '').strip()
-                                if ev_url and ev_url not in seen_urls and is_same_series(ev, cur_vid):
-                                    _, p_num, p_lbl = extract_series_info(ev)
-                                    ev['_series_part'] = p_num
-                                    ev['_series_label'] = p_lbl
-                                    ev['site_name'] = ev.get('site_name') or s_key
-                                    seen_urls.add(ev_url)
-                                    new_found.append(ev)
+            try:
+                new_found = pl.discover_series(
+                    cur_vid, site_key, is_search_all, seen_urls,
+                    getattr(self, '_inactive_sites', set()))
+            except Exception:
+                new_found = []
 
             if not new_found:
                 return
@@ -977,48 +870,21 @@ class PreviewMixin:
         if not pool or getattr(self, '_preview_category_enriching', False):
             return
         self._preview_category_enriching = True
-        to_fetch = []
-        for v in pool:
-            if v.get('_tag_set'):
-                continue
-            code = video_code(v)
-            if not code:
-                continue
-            to_fetch.append((v, code))
+        to_fetch = pl.untagged_with_codes(pool)
         if not to_fetch:
             return
-        to_fetch = to_fetch[:8]
-
-        def _fetch_one(item):
-            v, code = item
-            try:
-                from metadata_fetcher import fetch_tags_for_code
-                return v, fetch_tags_for_code(code)
-            except Exception:
-                return v, []
 
         def _worker():
-            from concurrent.futures import ThreadPoolExecutor, as_completed
-            results = {}
             try:
-                with ThreadPoolExecutor(max_workers=4) as ex:
-                    futs = [ex.submit(_fetch_one, it) for it in to_fetch]
-                    try:
-                        for f in as_completed(futs, timeout=15):
-                            v, tags = f.result()
-                            results[id(v)] = tags
-                    except Exception:
-                        pass
+                results = pl.fetch_tags_by_code([code for _v, code in to_fetch])
             except Exception:
-                pass
+                results = {}
 
             def _apply():
                 if self._is_closing or gen != getattr(self, '_preview_gen', 0):
                     return
-                for v, _code in to_fetch:
-                    tags = results.get(id(v)) or []
-                    v['tags'] = list(tags)
-                    v['_tag_set'] = {str(t).strip().lower() for t in tags if str(t).strip()}
+                for v, code in to_fetch:
+                    v['tags'] = list(results.get(code) or [])
                 try:
                     self._refresh_category_cards(cat_grid)
                 except Exception:
@@ -1497,116 +1363,39 @@ class PreviewMixin:
 
         # Collect candidate pool for recommendations (direct related + browse grid + saved + view history)
         current_url = url
-        all_candidates = []
-        seen_cand_urls = set()
         is_search_all = bool(getattr(self, '_search_all_mode', False) or getattr(self, '_search_all_active', False))
         selected_site = getattr(self, '_site_key', '') or config.site_name_from_url(current_url) or (self._preview_video or {}).get('site_name', '')
-        norm_sel_site = (selected_site or '').lower()
-
-        def _add_cand(v):
-            if not isinstance(v, dict):
-                return
-            u = (v.get('url') or v.get('page_url') or '').strip()
-            if not u or u == current_url or u in seen_cand_urls:
-                return
-            cand_site = (v.get('site_name') or v.get('site') or config.site_name_from_url(u) or '').lower()
-            if not is_search_all and norm_sel_site and cand_site and cand_site != norm_sel_site:
-                return
-            seen_cand_urls.add(u)
-            cand_tags = []
-            for k in ('tags', 'categories', 'keywords'):
-                raw = v.get(k)
-                if isinstance(raw, (list, tuple, set)):
-                    for x in raw:
-                        s = str(x).strip()
-                        if s and s not in cand_tags:
-                            cand_tags.append(s)
-                elif raw:
-                    for part in str(raw).split(','):
-                        s = part.strip()
-                        if s and s not in cand_tags:
-                            cand_tags.append(s)
-            all_candidates.append({
-                'url': u,
-                'title': v.get('title') or u,
-                'thumbnail': v.get('thumbnail') or v.get('img') or '',
-                'duration': v.get('duration') or '',
-                'site_name': v.get('site_name') or config.site_name_from_url(u),
-                'tags': cand_tags,
-                'cover_url': v.get('cover_url') or '',
-            })
-
-        for v in (self._preview_video or {}).get('related_vids', []):
-            _add_cand(v)
-
-        for v in getattr(self, '_videos', []):
-            _add_cand(v)
-
-        for v in config.get_saved_videos():
-            _add_cand(v)
-
-        for v in config.get_view_history():
-            _add_cand(v)
+        cand_pool = pl.CandidatePool(current_url, selected_site, is_search_all)
+        cand_pool.add_all((self._preview_video or {}).get('related_vids', []))
+        cand_pool.add_all(getattr(self, '_videos', []))
+        cand_pool.add_all(config.get_saved_videos())
+        cand_pool.add_all(config.get_view_history())
+        all_candidates = cand_pool.items
 
         # HanimeTV instant in-memory catalog candidate backfill
-        if (selected_site == 'HanimeTV' or 'hanime.tv' in current_url.lower()) and len(all_candidates) < 25:
+        if (selected_site == 'HanimeTV' or 'hanime.tv' in current_url.lower()) and len(cand_pool) < 25:
             try:
-                from M3U8Sites.SiteHanimeTV import _load_catalog, _load_duration_cache
-                cat = _load_catalog()
-                dur_cache = _load_duration_cache()
-                for item in cat:
-                    slug = str(item.get('slug') or '')
-                    cand_url = f'https://hanime.tv/videos/hentai/{slug}'
-                    _add_cand({
-                        'title': item.get('name') or slug,
-                        'url': cand_url,
-                        'thumbnail': item.get('poster_url') or item.get('cover_url') or '',
-                        'img': item.get('poster_url') or item.get('cover_url') or '',
-                        'duration': dur_cache.get(slug) or '',
-                        'site_name': 'HanimeTV',
-                        'cover_url': item.get('poster_url') or item.get('cover_url') or '',
-                        'tags': item.get('tags') or item.get('genres') or [],
-                    })
-                    if len(all_candidates) >= 30:
+                for item in pl.hanime_catalog_videos():
+                    cand_pool.add(item)
+                    if len(cand_pool) >= 30:
                         break
             except Exception:
                 pass
 
-        # Fallback series search if candidate pool is small (< 16 items)
-        if len(all_candidates) < 16:
-            import re
-            code_m = re.search(r'([a-zA-Z]{2,6})[\-_ ]*\d{3,5}', title_text or url, re.IGNORECASE)
-            search_term = code_m.group(1).upper() if code_m else ''
+        search_sites = pl.target_sites(
+            selected_site, is_search_all, getattr(self, '_inactive_sites', set()))
+        # Too few candidates: search the label prefix of the video's code
+        # (e.g. "DLDSS"), then the video's first tags.
+        if len(cand_pool) < pl.MIN_CANDIDATES:
+            search_term = pl.series_prefix_in_text(title_text or url)
             if search_term:
-                try:
-                    target_sites = list(SITES.keys()) if is_search_all else [selected_site or getattr(self, '_site_key', 'MissAV')]
-                    for s_k in target_sites:
-                        browser_cls = SITES.get(s_k, {}).get('browser')
-                        if browser_cls and hasattr(browser_cls, 'search'):
-                            extra_vids = browser_cls.search(search_term)
-                            if isinstance(extra_vids, list):
-                                for ev in extra_vids:
-                                    _add_cand(ev)
-                except Exception:
-                    pass
-
-        # If still < 16, search using tags from the preview video
-        if len(all_candidates) < 16:
+                cand_pool.add_search(search_sites, search_term)
+        if len(cand_pool) < pl.MIN_CANDIDATES:
             v_tags = (self._preview_video or {}).get('tags') or []
             tag_terms = [t for t in v_tags if isinstance(t, str) and len(t) >= 2]
-            target_sites = list(SITES.keys()) if is_search_all else [selected_site or getattr(self, '_site_key', 'MissAV')]
             for term in tag_terms[:2]:
-                for s_k in target_sites:
-                    try:
-                        browser_cls = SITES.get(s_k, {}).get('browser')
-                        if browser_cls and hasattr(browser_cls, 'search'):
-                            extra_vids = browser_cls.search(term)
-                            if isinstance(extra_vids, list):
-                                for ev in extra_vids:
-                                    _add_cand(ev)
-                    except Exception:
-                        pass
-                if len(all_candidates) >= 20:
+                cand_pool.add_search(search_sites, term)
+                if len(cand_pool) >= pl.ENOUGH_CANDIDATES:
                     break
 
         # Dynamic rotation per preview session so every session shows fresh related videos
@@ -1615,14 +1404,7 @@ class PreviewMixin:
 
         # "More from this category": prefer the videos sharing the most tags with
         # the currently played video. Same-code cross-site copies are excluded.
-        current_code = video_code(self._preview_video or {})
-        tag_pool = []
-        for i, v in enumerate(rotated_pool):
-            if current_code and video_code(v) == current_code:
-                continue
-            v['_tag_set'] = self._video_tag_set(v)
-            v['_tag_order'] = i
-            tag_pool.append(v)
+        tag_pool = pl.without_same_code(rotated_pool, self._preview_video)
         self._preview_category_pool = tag_pool
         self._preview_category_grid = cat_grid
         self._preview_category_gen = getattr(self, '_preview_gen', 0)
@@ -1650,13 +1432,10 @@ class PreviewMixin:
                 initial_series_vids.append(cur_item)
 
             for cand in all_candidates:
-                cand_u = (cand.get('url') or cand.get('page_url') or '').strip()
-                if cand_u and cand_u not in seen_series_urls and is_same_series(cand, self._preview_video):
-                    _, cand_p, cand_l = extract_series_info(cand)
-                    cand['_series_part'] = cand_p
-                    cand['_series_label'] = cand_l
+                cand_u = cand['url']
+                if cand_u not in seen_series_urls and is_same_series(cand, self._preview_video):
                     seen_series_urls.add(cand_u)
-                    initial_series_vids.append(cand)
+                    initial_series_vids.append(pl.series_entry(cand))
 
         if len(initial_series_vids) >= 1:
             self._render_more_series_cards(series_frame, series_grid, series_count_lbl, initial_series_vids, self._preview_gen)

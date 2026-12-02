@@ -22,6 +22,8 @@ JableTV/                                   (outer wrapper repo)
     │   ├── sites.py                       SITES registry, sidebar nav data, fetch_page_data
     │   ├── browse_logic.py                no Tk: page/search URLs, categories, sidebar groups, search ranking,
     │   │                                  thumbnail headers — shared with the desktop sidecar (desktop/sidecar)
+    │   ├── preview_logic.py               no Tk: preview info fields, candidate pool, "more from category/series"
+    │   │                                  rules, tag lookups, HanimeTV catalog — shared with the desktop sidecar
     │   ├── resources.py                   resolve_resource_path (img/, logos; dev + PyInstaller)
     │   ├── crumbs.py                      crash-log breadcrumb helper (_crumb)
     │   └── colors.py                      hex color helpers
