@@ -10,11 +10,14 @@ use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
 const READY_PREFIX: &str = "FETCHJAV_API_READY port=";
 const STDERR_TAIL: usize = 30;
+/// How long the Python core gets to save the download queue on exit.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
@@ -57,6 +60,9 @@ impl Sidecar {
         let mut cmd = Command::new(&python);
         cmd.arg("-u")
             .arg(&script)
+            // Same working folder as running main.py from source, so the
+            // default "download" folder is the one the old app uses.
+            .current_dir(repo_root())
             .env("FETCHJAV_API_TOKEN", &token)
             .env("PYTHONIOENCODING", "utf-8")
             .stdin(Stdio::piped())
@@ -74,7 +80,7 @@ impl Sidecar {
             Err(e) => {
                 return self.set_status(Status::Failed {
                     message: format!("could not start {}: {e}", python.display()),
-                })
+                });
             }
         };
         let stdout = child.stdout.take().expect("stdout is piped");
@@ -113,8 +119,14 @@ impl Sidecar {
                 println!("[python] {line}");
             }
             // stdout closed: the process is gone (or about to be).
-            std::thread::sleep(std::time::Duration::from_millis(200));
-            let log = tail.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n");
+            std::thread::sleep(Duration::from_millis(200));
+            let log = tail
+                .lock()
+                .unwrap()
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n");
             me.set_status(Status::Failed {
                 message: if log.is_empty() {
                     "the Python core exited".into()
@@ -125,11 +137,23 @@ impl Sidecar {
         });
     }
 
+    /// Closes the child's stdin so it can mark running downloads for resume
+    /// and save the queue, then kills it if it has not exited in time.
     pub fn stop(&self) {
-        if let Some(mut child) = self.child.lock().unwrap().take() {
-            let _ = child.kill();
-            let _ = child.wait();
+        let Some(mut child) = self.child.lock().unwrap().take() else {
+            return;
+        };
+        drop(child.stdin.take());
+        let deadline = Instant::now() + SHUTDOWN_GRACE;
+        while Instant::now() < deadline {
+            match child.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+                Err(_) => break,
+            }
         }
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }
 
@@ -145,6 +169,15 @@ fn sidecar_dir() -> PathBuf {
     // parent() instead of "..": Python's venv check rejects paths with "..".
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     manifest.parent().unwrap_or(&manifest).join("sidecar")
+}
+
+/// The repository root (two levels above this crate).
+fn repo_root() -> PathBuf {
+    let dir = sidecar_dir();
+    dir.parent()
+        .and_then(|p| p.parent())
+        .map(PathBuf::from)
+        .unwrap_or(dir)
 }
 
 /// `FETCHJAV_PYTHON`, else the sidecar's own venv, else `python` on PATH.

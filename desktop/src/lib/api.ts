@@ -31,6 +31,30 @@ export interface SidebarGroup {
   items: { name: string; url: string }[];
 }
 
+export interface DownloadItem {
+  url: string;
+  name: string;
+  /** Internal state code from modern_ui/downloads.py (Chinese). */
+  state: string;
+  /** Localized state label. */
+  label: string;
+  progress: number;
+  speed: string;
+  error: string;
+  dest: string;
+  retryable: boolean;
+}
+export interface DownloadsSnapshot {
+  items: DownloadItem[];
+  hidden: number;
+  status: { active: number; pending: number; max: number; done: number };
+  labels: { downloading: string; waiting: string; done: string };
+  notice: string;
+  speed: number;
+  speed_choices: number[];
+  default_dest: string;
+}
+
 let conn: { base: string; token: string } | null = null;
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -70,6 +94,34 @@ async function get<T>(path: string, params: Record<string, string | number> = {}
   if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
   return body as T;
 }
+
+async function post<T>(path: string, body: object = {}): Promise<T> {
+  if (!conn) throw new Error("API não conectada");
+  const res = await fetch(`${conn.base}${path}`, {
+    method: "POST",
+    headers: { "X-FetchJAV-Token": conn.token, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  return data as T;
+}
+
+export const downloads = {
+  snapshot: () => get<DownloadsSnapshot>("/downloads"),
+  /** Queue videos from Browse; `start` begins downloading at once. */
+  add: (urls: string[], names: Record<string, string>, start: boolean, dest: string) =>
+    post<{ added: number }>("/downloads/add", { urls, names, start, dest }),
+  /** The URL box: a video or listing URL; `all` also starts every queued item. */
+  submitUrl: (url: string, dest: string, all: boolean) =>
+    post<{ queued?: number; crawling?: boolean }>("/downloads/url", { url, dest, all }),
+  retry: (url: string) => post("/downloads/retry", { url }),
+  remove: (url: string) => post("/downloads/remove", { url }),
+  cancelAll: () => post("/downloads/cancel-all"),
+  clear: () => post("/downloads/clear"),
+  setSpeed: (mbps: number) => post("/downloads/speed", { mbps }),
+  openFolder: (dest: string) => post("/downloads/open-folder", { dest }),
+};
 
 export const api = {
   sites: () => get<{ sites: Site[] }>("/sites").then((r) => r.sites),

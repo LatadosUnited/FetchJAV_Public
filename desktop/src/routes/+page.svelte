@@ -2,7 +2,9 @@
   import "$lib/theme.css";
   import { onMount } from "svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { api, connect, type Category, type SidebarGroup, type Site, type Video } from "$lib/api";
+  import { api, connect, downloads, type Category, type SidebarGroup, type Site, type Video } from "$lib/api";
+  import DownloadsTab from "$lib/DownloadsTab.svelte";
+  import { prefs } from "$lib/prefs.svelte";
   import TitleBar, { type Tab } from "$lib/TitleBar.svelte";
   import VideoCard from "$lib/VideoCard.svelte";
 
@@ -26,6 +28,8 @@
   let loading = $state(false);
   let error = $state("");
   let toast = $state("");
+  // Download queue status line (modern_ui/downloads_tab._refresh_downloads).
+  let queueStatus = $state("Ready");
 
   let width = $state(1280);
   // ui_theme.browse_columns_for_width
@@ -143,10 +147,29 @@
   }
 
   let toastTimer: ReturnType<typeof setTimeout>;
-  function notYet(what: string) {
-    toast = `${what}: em breve no app novo`;
+  function showToast(text: string) {
+    toast = text;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (toast = ""), 2200);
+  }
+  function notYet(what: string) {
+    showToast(`${what}: em breve no app novo`);
+  }
+
+  /** Add to Queue (start = false) or Download Selected (start = true). */
+  async function queueSelected(start: boolean) {
+    if (!selected.size) return showToast("Select videos first");
+    const urls = [...selected];
+    const names = Object.fromEntries(
+      videos.filter((v) => selected.has(v.url)).map((v) => [v.url, v.title]),
+    );
+    try {
+      const { added } = await downloads.add(urls, names, start, prefs.dest);
+      selected = new Set();
+      showToast(start ? `${added} started downloading` : `${added} added to the list`);
+    } catch (e) {
+      showToast(String(e instanceof Error ? e.message : e));
+    }
   }
 </script>
 
@@ -162,11 +185,18 @@
       <h2>Could not start the Python core</h2>
       <pre>{bootError}</pre>
     </div>
-  {:else if tab !== "browse"}
-    <div class="center muted">
-      <p>{tab === "download" ? "Download" : "Settings"}: em breve no app novo.</p>
-    </div>
   {:else}
+    <!-- Kept mounted so the queue keeps polling and the status line stays current. -->
+    <div class="view" class:hidden={tab !== "download"}>
+      <DownloadsTab onstatus={(t) => (queueStatus = t)} />
+      <footer><span class="status">{queueStatus}</span></footer>
+    </div>
+
+    {#if tab === "settings"}
+      <div class="center muted"><p>Settings: em breve no app novo.</p></div>
+    {/if}
+
+    <div class="view" class:hidden={tab !== "browse"}>
     <div class="toolbar">
       <div class="sites">
         {#each sites as s (s.key)}
@@ -211,8 +241,8 @@
         </select>
       </div>
 
-      <button class="btn" onclick={() => notYet("Add to Queue")}>Add to Queue</button>
-      <button class="btn primary" onclick={() => notYet("Download Selected")}>Download Selected</button>
+      <button class="btn" onclick={() => queueSelected(false)}>Add to Queue</button>
+      <button class="btn primary" onclick={() => queueSelected(true)}>Download Selected</button>
     </div>
 
     <div class="body">
@@ -259,7 +289,7 @@
     </div>
 
     <footer>
-      <span class="status">{selected.size ? `${selected.size} Selected` : loading ? "Loading…" : "Ready"}</span>
+      <span class="status">{selected.size ? `${selected.size} Selected` : loading ? "Loading…" : queueStatus}</span>
       <nav>
         <button onclick={() => goto(1)} disabled={page <= 1 || loading}>« First</button>
         <button onclick={() => goto(page - 1)} disabled={page <= 1 || loading}>‹ Prev</button>
@@ -273,6 +303,7 @@
         </form>
       </nav>
     </footer>
+    </div>
   {/if}
 
   {#if toast}<div class="toast">{toast}</div>{/if}
@@ -284,6 +315,15 @@
     flex-direction: column;
     height: 100vh;
     position: relative;
+  }
+  .view {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .view.hidden {
+    display: none;
   }
 
   /* ── toolbar ─────────────────────────────────────────────── */

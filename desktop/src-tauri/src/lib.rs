@@ -16,6 +16,7 @@ pub fn run() {
     let sidecar = Sidecar::new();
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Arc::clone(&sidecar))
         .invoke_handler(tauri::generate_handler![api_status])

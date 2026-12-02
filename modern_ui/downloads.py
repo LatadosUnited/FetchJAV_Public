@@ -13,7 +13,6 @@ from subtitle_engine import (
     generate_subtitles,
     normalize_subtitle_mode,
 )
-from translation_settings_ui import translation_failure_message
 from video_identity import (
     normalize_source_subtitle_evidence,
     trusted_chinese_subtitle_evidence,
@@ -55,6 +54,16 @@ _SUBTITLE_STATE_BY_STAGE = {
     'translate_pt': '字幕翻譯中',
     'ocr_extract': '硬字幕 OCR 辨識中',
 }
+def _failure_message(exc) -> str:
+    # Imported here: translation_settings_ui loads customtkinter, and this
+    # module is also used without Tk (the desktop app's Python sidecar).
+    try:
+        from translation_settings_ui import translation_failure_message
+    except ImportError:
+        return str(exc)
+    return translation_failure_message(exc)
+
+
 def _visible_window(items, cap):
     ordered = sorted(
         enumerate(items),
@@ -445,9 +454,7 @@ class DownloadManager:
         except SubtitleCancelled:
             task.cancelled.set()
         except Exception as exc:
-            warning = T(
-                'subtitle_failed',
-                error=translation_failure_message(exc))
+            warning = T('subtitle_failed', error=_failure_message(exc))
 
         if (task.cancelled.is_set() or self._context_cancelled(task) or
                 bool(getattr(job, '_cancel_job', False))):

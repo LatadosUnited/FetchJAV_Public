@@ -35,11 +35,16 @@ from modern_ui.sites import JABLE_EN_TAG_GROUPS, MISS_AV_HEADER_NAV, SITES  # no
 from ssl_util import SharedSSLAdapter  # noqa: E402
 from video_identity import detect_video_card_badges  # noqa: E402
 
+from downloads_api import Downloads, DownloadsError  # noqa: E402
+
 # Same UI language the customtkinter app uses (site names, tags, categories).
 locales.set_lang(config.get_ui_lang() or 'en')
 
 API_VERSION = 1
 MAX_THUMB_BYTES = 8 * 1024 * 1024
+MAX_BODY_BYTES = 1024 * 1024
+
+DOWNLOADS = None  # Downloads, created in main()
 
 _thumb_session = requests.Session()
 _thumb_session.mount('https://', SharedSSLAdapter(pool_connections=8, pool_maxsize=32))
@@ -197,8 +202,8 @@ def make_handler(token):
 
         def _cors(self):
             self.send_header('Access-Control-Allow-Origin', '*')
-            self.send_header('Access-Control-Allow-Headers', 'X-FetchJAV-Token')
-            self.send_header('Access-Control-Allow-Methods', 'GET, OPTIONS')
+            self.send_header('Access-Control-Allow-Headers', 'X-FetchJAV-Token, Content-Type')
+            self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
 
         def _send_json(self, status, payload):
             body = json.dumps(payload, ensure_ascii=False).encode('utf-8')
@@ -215,6 +220,12 @@ def make_handler(token):
             self.end_headers()
 
         def do_GET(self):  # noqa: N802
+            self._dispatch('GET')
+
+        def do_POST(self):  # noqa: N802
+            self._dispatch('POST')
+
+        def _dispatch(self, method):
             parsed = urlparse(self.path)
             params = parse_qs(parsed.query)
             supplied = self.headers.get('X-FetchJAV-Token') or (params.get('token') or [''])[0]
@@ -222,15 +233,29 @@ def make_handler(token):
                 self._send_json(401, {'error': 'bad token'})
                 return
             try:
-                route = ROUTES.get(parsed.path)
+                route = ROUTES.get((method, parsed.path))
                 if route is None:
-                    raise ApiError(404, f'no route: {parsed.path}')
-                getattr(self, route)(params)
-            except ApiError as e:
+                    raise ApiError(404, f'no route: {method} {parsed.path}')
+                arg = self._json_body() if method == 'POST' else params
+                getattr(self, route)(arg)
+            except (ApiError, DownloadsError) as e:
                 self._send_json(e.status, {'error': e.message})
             except Exception as e:  # keep the server alive on adapter bugs
                 traceback.print_exc()
                 self._send_json(500, {'error': str(e)})
+
+        def _json_body(self):
+            length = int(self.headers.get('Content-Length') or 0)
+            if length > MAX_BODY_BYTES:
+                raise ApiError(413, 'request body too large')
+            raw = self.rfile.read(length) if length else b''
+            try:
+                body = json.loads(raw or b'{}')
+            except ValueError:
+                raise ApiError(400, 'body must be JSON')
+            if not isinstance(body, dict):
+                raise ApiError(400, 'body must be a JSON object')
+            return body
 
         # ── routes ──────────────────────────────────────────────────
         def r_health(self, _params):
@@ -294,27 +319,98 @@ def make_handler(token):
             self.end_headers()
             self.wfile.write(data)
 
+        # ── downloads (desktop/sidecar/downloads_api.py) ────────────
+        def r_downloads(self, _params):
+            snap = DOWNLOADS.snapshot()
+            snap['default_dest'] = DOWNLOADS.resolve_dest('')
+            self._send_json(200, snap)
+
+        def r_dl_add(self, body):
+            urls = [u for u in body.get('urls') or [] if isinstance(u, str)]
+            names = body.get('names') if isinstance(body.get('names'), dict) else {}
+            added = DOWNLOADS.add(urls, bool(body.get('start')), _dest(body), names)
+            self._send_json(200, {'added': added})
+
+        def r_dl_url(self, body):
+            result = DOWNLOADS.submit_url(
+                body.get('url', ''), _dest(body), bool(body.get('all')))
+            self._send_json(200, result)
+
+        def r_dl_retry(self, body):
+            DOWNLOADS.retry(_body_str(body, 'url'))
+            self._send_json(200, {'ok': True})
+
+        def r_dl_remove(self, body):
+            DOWNLOADS.remove(_body_str(body, 'url'))
+            self._send_json(200, {'ok': True})
+
+        def r_dl_cancel_all(self, _body):
+            DOWNLOADS.cancel_all()
+            self._send_json(200, {'ok': True})
+
+        def r_dl_clear(self, _body):
+            DOWNLOADS.clear()
+            self._send_json(200, {'ok': True})
+
+        def r_dl_speed(self, body):
+            DOWNLOADS.set_speed(body.get('mbps', 0))
+            self._send_json(200, {'ok': True})
+
+        def r_dl_open_folder(self, body):
+            DOWNLOADS.open_folder(_dest(body))
+            self._send_json(200, {'ok': True})
+
     return Handler
 
 
+def _body_str(body, name):
+    value = body.get(name)
+    if not isinstance(value, str) or not value.strip():
+        raise ApiError(400, f'missing field: {name}')
+    return value.strip()
+
+
+def _dest(body):
+    dest = body.get('dest')
+    return dest.strip() if isinstance(dest, str) and dest.strip() else ''
+
+
 ROUTES = {
-    '/health': 'r_health',
-    '/sites': 'r_sites',
-    '/categories': 'r_categories',
-    '/sidebar': 'r_sidebar',
-    '/page': 'r_page',
-    '/search': 'r_search',
-    '/thumb': 'r_thumb',
+    ('GET', '/health'): 'r_health',
+    ('GET', '/sites'): 'r_sites',
+    ('GET', '/categories'): 'r_categories',
+    ('GET', '/sidebar'): 'r_sidebar',
+    ('GET', '/page'): 'r_page',
+    ('GET', '/search'): 'r_search',
+    ('GET', '/thumb'): 'r_thumb',
+    ('GET', '/downloads'): 'r_downloads',
+    ('POST', '/downloads/add'): 'r_dl_add',
+    ('POST', '/downloads/url'): 'r_dl_url',
+    ('POST', '/downloads/retry'): 'r_dl_retry',
+    ('POST', '/downloads/remove'): 'r_dl_remove',
+    ('POST', '/downloads/cancel-all'): 'r_dl_cancel_all',
+    ('POST', '/downloads/clear'): 'r_dl_clear',
+    ('POST', '/downloads/speed'): 'r_dl_speed',
+    ('POST', '/downloads/open-folder'): 'r_dl_open_folder',
 }
 
 
+def _shutdown():
+    if DOWNLOADS is not None:
+        try:
+            DOWNLOADS.shutdown()
+        except Exception:
+            traceback.print_exc()
+
+
 def _exit_when_parent_dies():
-    """The desktop app holds our stdin; EOF means it is gone."""
+    """The desktop app holds our stdin; EOF means it is closing."""
     try:
         while sys.stdin.read(4096):
             pass
     except Exception:
         pass
+    _shutdown()
     os._exit(0)
 
 
@@ -329,6 +425,16 @@ def main(argv=None):
         ap.error('a token of at least 16 characters is required '
                  '(--token or FETCHJAV_API_TOKEN)')
 
+    # The site code prints Chinese text; a Windows console code page would
+    # turn that into UnicodeEncodeError and fail the download.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding='utf-8', errors='replace')
+        except (AttributeError, ValueError):
+            pass
+
+    global DOWNLOADS
+    DOWNLOADS = Downloads()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(args.token))
     server.daemon_threads = True
     if not args.no_stdin_watch:
@@ -338,6 +444,8 @@ def main(argv=None):
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        _shutdown()
 
 
 if __name__ == '__main__':

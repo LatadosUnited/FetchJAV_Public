@@ -8,21 +8,34 @@ desktop/
 ├── src/                 Svelte UI (src/lib/api.ts = client for the Python core)
 ├── src-tauri/           Rust shell; src/sidecar.rs starts and stops the Python core
 └── sidecar/
-    └── fetchjav_api.py  Local API over the repo's site adapters (modern_ui/sites.py)
+    ├── fetchjav_api.py  Local API over the repo's site adapters (modern_ui/sites.py)
+    └── downloads_api.py Download queue over modern_ui/downloads.DownloadManager
 ```
 
 ## How it works
 
 1. On startup, `sidecar.rs` makes a random token and runs
-   `python -u sidecar/fetchjav_api.py` with `FETCHJAV_API_TOKEN` set.
+   `python -u sidecar/fetchjav_api.py` with `FETCHJAV_API_TOKEN` set, from the
+   repository root (so the default `download` folder is the old app's).
 2. The Python server binds to `127.0.0.1` on a free port and prints
    `FETCHJAV_API_READY port=<n>`.
 3. The UI calls the `api_status` command until it is `ready`, then calls the API
    with the `X-FetchJAV-Token` header (`?token=` for `/thumb`, used by `<img>`).
-4. Python exits when its stdin closes; Rust also kills it when the app exits.
+4. When the app exits, Rust closes Python's stdin. Python marks running downloads
+   for resume, saves the queue and exits; Rust kills it after 5 s if it has not.
 
-API: `/health`, `/sites`, `/categories?site=`, `/page?site=&base=&page=`,
-`/search?site=&q=&page=`, `/thumb?url=`.
+API (GET): `/health`, `/sites`, `/categories?site=`, `/sidebar?site=`,
+`/page?site=&base=&page=`, `/search?site=&q=&page=`, `/thumb?url=`, `/downloads`.
+API (POST, JSON body): `/downloads/add`, `/downloads/url`, `/downloads/retry`,
+`/downloads/remove`, `/downloads/cancel-all`, `/downloads/clear`,
+`/downloads/speed`, `/downloads/open-folder`.
+
+## Downloads
+
+The Download tab uses the same `DownloadManager`, queue file
+(`%APPDATA%\FetchJAV\download_queue.csv`), concurrency setting and resume rules
+as the customtkinter app, so both show the same history. **Do not run both apps
+at the same time**: each one rewrites the queue file.
 
 ## Running (development)
 
@@ -62,7 +75,9 @@ palette from `ui_theme.py` is in `src/lib/theme.css`, and the icons in
 - Packaged builds: ship the core as a PyInstaller binary through Tauri's
   `bundle.externalBin`. Today the script path is fixed at compile time to this source tree.
 - Content Security Policy (`app.security.csp` is still `null`).
-- Downloads, preview player, settings and subtitles screens. The heart, compass,
-  "Add to Queue" and "Download Selected" buttons only show a "coming soon" notice;
-  "Preview" opens the page in the system browser.
+- Subtitles: the sidecar runs downloads with subtitles off (its venv has no
+  speech or translation models), whatever the saved subtitle setting is.
+- Preview player and Settings screens. The heart and compass buttons only show a
+  "coming soon" notice; "Preview" opens the page in the system browser.
+- The save folder is kept in the UI's local storage, not in the old app's settings.
 - Light theme and UI languages other than English.

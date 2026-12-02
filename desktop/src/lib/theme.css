@@ -4,6 +4,11 @@
   --accent-hover: #e63956;
   --accent-dim: #33161c;
   --success: #4fba78;
+  --success-dim: #15261b;
+  --warning: #dea23c;
+  --warning-dim: #2a2112;
+  --error: #ff4d6d;
+  --error-dim: #33161c;
 
   --bg: #0d0d11;
   --bg-card: #16161b;
@@ -11,6 +16,8 @@
   --bg-input: #1a1a20;
   --bg-header: #111115;
   --bg-sidebar: #0e0e12;
+  --bg-section: #111115;
+  --bg-badge: #22222a;
 
   --text: #f5f2ef;
   --text-2: #b7b0ab;
