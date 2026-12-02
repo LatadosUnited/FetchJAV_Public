@@ -1,0 +1,146 @@
+name: desktop-ci
+
+# Checks the Tauri desktop app (desktop/) and the Python core it runs
+# (desktop/sidecar plus the shared modules in modern_ui/ and M3U8Sites/).
+# It does not build the installer: that needs the PyInstaller core
+# (npm run build:core) and stays a local release step.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "modern_ui/**"
+      - "M3U8Sites/**"
+      - "subtitle/**"
+      - "*.py"
+      - "requirements*.txt"
+      - "tests/**"
+      - ".github/workflows/desktop-ci.yml"
+  push:
+    branches: [main, master]
+    paths:
+      - "desktop/**"
+      - "modern_ui/**"
+      - "M3U8Sites/**"
+      - "subtitle/**"
+      - "*.py"
+      - "requirements*.txt"
+      - "tests/**"
+      - ".github/workflows/desktop-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: UI and Rust shell (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows is the shipped target; Linux must keep building.
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: desktop
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Linux WebView libraries
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install UI dependencies
+        run: npm ci
+
+      - name: Type-check the UI (svelte-check)
+        run: npm run check
+
+      - name: Build the UI
+        # tauri::generate_context! embeds this folder, so the Rust build needs it.
+        run: npm run build
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Stand in for the bundled Python core
+        # tauri.conf.json bundles sidecar/dist/fetchjav-core/; CI does not build it.
+        shell: bash
+        run: |
+          mkdir -p sidecar/dist/fetchjav-core
+          touch sidecar/dist/fetchjav-core/.placeholder
+
+      - name: Rust formatting
+        working-directory: desktop/src-tauri
+        run: cargo fmt --check
+
+      - name: Clippy
+        working-directory: desktop/src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Rust tests
+        working-directory: desktop/src-tauri
+        run: cargo test --locked
+
+  core:
+    name: Python core (desktop sidecar)
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+          cache: pip
+          cache-dependency-path: |
+            desktop/sidecar/requirements.txt
+            requirements-docker.txt
+
+      - name: Install the sidecar's dependencies
+        working-directory: desktop/sidecar
+        run: python -m pip install -r requirements.txt pytest pytest-timeout
+
+      - name: Import the sidecar
+        # Catches a module the shared code needs but the sidecar does not ship.
+        working-directory: desktop/sidecar
+        run: python -c "import fetchjav_api, downloads_api, preview_api, settings_api, subtitles_api, update_api"
+
+      - name: Run the desktop and shared-module tests
+        run: >-
+          python -m pytest -q --timeout=60
+          tests/test_desktop_sidecar.py
+          tests/test_desktop_subtitles.py
+          tests/test_browse_logic.py
+          tests/test_preview_logic.py
+          tests/test_download_queue.py

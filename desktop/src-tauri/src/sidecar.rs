@@ -120,15 +120,13 @@ impl Sidecar {
         std::thread::spawn(move || {
             let mut ready = false;
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if !ready {
-                    if let Some(port) = line.strip_prefix(READY_PREFIX) {
-                        ready = true;
-                        me.set_status(Status::Ready {
-                            base_url: format!("http://127.0.0.1:{}", port.trim()),
-                            token: token.clone(),
-                        });
-                        continue;
-                    }
+                if !ready && let Some(port) = line.strip_prefix(READY_PREFIX) {
+                    ready = true;
+                    me.set_status(Status::Ready {
+                        base_url: format!("http://127.0.0.1:{}", port.trim()),
+                        token: token.clone(),
+                    });
+                    continue;
                 }
                 println!("[python] {line}");
             }
