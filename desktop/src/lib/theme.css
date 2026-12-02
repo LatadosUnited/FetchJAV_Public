@@ -1,4 +1,5 @@
-/* Dark palette from ui_theme.py (the second value of each light/dark pair). */
+/* Dark palette from ui_theme.py (the second value of each light/dark pair),
+   the default; theme.svelte.ts sets data-theme="light" for the light one. */
 :root {
   --accent: #ff4d6d;
   --accent-hover: #e63956;
@@ -40,6 +41,43 @@
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Light palette: the first value of each ui_theme.py pair. */
+:root[data-theme="light"] {
+  --accent: #e63946;
+  --accent-hover: #d62839;
+  --accent-dim: #fce8ea;
+  --success: #2f7d4e;
+  --success-dim: #e6f1ea;
+  --warning: #a76812;
+  --warning-dim: #f7eedc;
+  --error: #e63946;
+  --error-dim: #fce8ea;
+
+  --bg: #f5f3ef;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f0eeea;
+  --bg-input: #faf9f7;
+  --bg-header: #fbfaf8;
+  --bg-sidebar: #efebe6;
+  --bg-section: #eeeae5;
+  --bg-badge: #ece9e4;
+
+  --text: #1b1817;
+  --text-2: #68615d;
+  --text-dim: #958e87;
+
+  --border: #e1ddd7;
+  --border-hover: #cec8c0;
+  --border-card: #e6e1da;
+
+  color-scheme: light;
+}
+
+/* White line icons (no light variant in img/) drawn dark on the light palette. */
+:root[data-theme="light"] img.mono-icon {
+  filter: invert(0.85);
 }
 
 html,

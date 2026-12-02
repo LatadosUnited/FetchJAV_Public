@@ -51,6 +51,7 @@ class Settings:
         data_dir = os.path.dirname(config.queue_csv_path())
         return {
             'lang': locales.get_lang(),
+            'theme': config.get_theme(),
             'languages': [{'code': c, 'name': n} for c, n in locales.LANGUAGES],
             'sites': [{'key': k, 'active': k not in config.get_inactive_sites()}
                       for k in SITES],
@@ -88,6 +89,10 @@ class Settings:
                 raise SettingsError(400, 'unknown language')
             config.set_ui_lang(value)
             locales.set_lang(value)
+        elif key == 'theme':
+            if value not in ('system', 'dark', 'light'):
+                raise SettingsError(400, 'theme must be system, dark or light')
+            config.set_theme(value)
         elif key == 'inactive_sites':
             if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
                 raise SettingsError(400, 'inactive_sites must be a list of site keys')

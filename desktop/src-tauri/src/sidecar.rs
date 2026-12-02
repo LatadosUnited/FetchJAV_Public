@@ -78,6 +78,7 @@ impl Sidecar {
         };
         cmd.env("FETCHJAV_API_TOKEN", &token)
             .env("PYTHONIOENCODING", "utf-8")
+            .env("FETCHJAV_DESKTOP_VERSION", env!("CARGO_PKG_VERSION"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

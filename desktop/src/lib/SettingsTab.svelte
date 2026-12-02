@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { getVersion } from "@tauri-apps/api/app";
   import { open as pickFolder } from "@tauri-apps/plugin-dialog";
+  import { openUrl } from "@tauri-apps/plugin-opener";
   import {
     api,
     downloads,
@@ -16,13 +17,18 @@
   } from "$lib/api";
   import { prefs, setDest } from "$lib/prefs.svelte";
   import { t } from "$lib/i18n.svelte";
+  import { setThemeMode, THEME_MODES, type ThemeMode } from "$lib/theme.svelte";
+  import { checkForUpdates, installUpdate, update } from "$lib/update.svelte";
 
   let {
+    section = $bindable<string>("general"),
     onopenvideo,
     onsiteschange,
     onsavedchange,
     onlangchange,
   }: {
+    /** Open section; bound so the title bar's update badge can open About. */
+    section?: string;
     onopenvideo: (v: VideoRef) => void;
     onsiteschange: () => void;
     onsavedchange: () => void;
@@ -31,7 +37,6 @@
 
   type Section = "general" | "sources" | "download" | "proxy" | "cf" | "saved" | "history" | "about";
 
-  let section = $state<Section>("general");
   let snap = $state<SettingsSnapshot | null>(null);
   let saved = $state<SavedVideo[]>([]);
   let history = $state<{ downloads: HistoryItem[]; views: HistoryItem[] }>({ downloads: [], views: [] });
@@ -123,6 +128,31 @@
     }
   }
 
+  async function changeTheme(mode: ThemeMode) {
+    setThemeMode(mode);
+    await set("theme", mode);
+  }
+
+  /** Status line of the Updates card (gui_modern.py's update texts). */
+  const updateText = $derived.by(() => {
+    if (update.install === "downloading") return t("update_downloading", { pct: update.pct });
+    if (update.install === "started") return t("update_restarting");
+    if (update.install === "failed") return t("update_failed");
+    if (update.checking) return t("update_checking");
+    const r = update.result;
+    if (!r) return t("update_idle");
+    if (r.state === "uptodate") return t("update_uptodate");
+    if (r.state === "failed") return t("update_failed");
+    return t("update_available", { version: `v${r.version}` }) + (r.can_install ? "" : ` — ${t("update_from_source")}`);
+  });
+
+  function openReleasePage() {
+    const page = update.result?.page;
+    if (!page) return;
+    if (inTauri) openUrl(page).catch((e) => flash(errText(e), true));
+    else window.open(page, "_blank");
+  }
+
   /** Save the language, then switch the whole UI to it. */
   async function changeLanguage(code: string) {
     if (await set("lang", code)) await onlangchange();
@@ -203,6 +233,17 @@
           <div class="dropdown">
             <select value={snap.lang} onchange={(e) => changeLanguage(e.currentTarget.value)}>
               {#each snap.languages as l (l.code)}<option value={l.code}>{l.name}</option>{/each}
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <div class="text">
+            <span class="name">{L("theme_setting_title", "Theme")}</span>
+            <span class="desc">{L("theme_setting_desc", "Choose application appearance mode")}</span>
+          </div>
+          <div class="dropdown">
+            <select value={snap.theme} onchange={(e) => changeTheme(e.currentTarget.value as ThemeMode)}>
+              {#each THEME_MODES as m (m)}<option value={m}>{t(`theme_${m}`)}</option>{/each}
             </select>
           </div>
         </div>
@@ -430,6 +471,34 @@
         </div>
         <p class="note">{t("settings_shared_note")}</p>
       </div>
+
+      <h2>{L("update_card_title", "Updates")}</h2>
+      <div class="card">
+        <div class="row">
+          <div class="text">
+            <span class="name">{t("update_current", { version: update.result?.current || version || "dev" })}</span>
+            <span class="desc" class:ok={update.result?.state === "available"}>{updateText}</span>
+            {#if update.result?.notes}<span class="desc small">{update.result.notes}</span>{/if}
+          </div>
+          <div class="buttons">
+            {#if update.result?.state === "available"}
+              {#if update.result.can_install}
+                <button
+                  class="btn primary"
+                  onclick={installUpdate}
+                  disabled={update.install === "downloading" || update.install === "started"}
+                >
+                  {L("update_now_btn", "Update now")}
+                </button>
+              {/if}
+              <button class="btn" onclick={openReleasePage}>{t("update_open_page")}</button>
+            {/if}
+            <button class="btn" onclick={checkForUpdates} disabled={update.checking || update.install === "downloading"}>
+              {L("update_check_btn", "Check for updates")}
+            </button>
+          </div>
+        </div>
+      </div>
     {/if}
 
     {#if message}<div class="message" class:error={message.error}>{message.text}</div>{/if}
@@ -536,6 +605,13 @@
   }
   .desc.small {
     font-size: 11px;
+  }
+  .desc.ok {
+    color: var(--success);
+    font-weight: 700;
+  }
+  .card + h2 {
+    margin-top: 26px;
   }
   .mono {
     font-family: var(--mono);

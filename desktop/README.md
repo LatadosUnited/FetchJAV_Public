@@ -27,12 +27,23 @@ desktop/
    for resume, saves the queue and exits; Rust kills it after 5 s if it has not.
 
 API (GET): `/health`, `/sites`, `/categories?site=`, `/sidebar?site=`,
-`/page?site=&base=&page=`, `/search?site=&q=&page=`, `/thumb?url=`, `/downloads`,
-`/saved`.
+`/page?site=&base=&page=[&q=]`, `/search?site=&q=&page=`, `/search-all?q=&page=`,
+`/thumb?url=`, `/downloads`, `/saved`, `/settings`, `/history`, `/update/check`,
+`/update/status`.
 API (POST, JSON body): `/downloads/add`, `/downloads/url`, `/downloads/retry`,
 `/downloads/remove`, `/downloads/cancel-all`, `/downloads/clear`,
 `/downloads/speed`, `/downloads/open-folder`, `/preview/open`, `/preview/details`,
-`/saved/toggle`.
+`/preview/category`, `/preview/series`, `/saved/toggle`, `/settings`,
+`/update/install`.
+
+## Search From All
+
+The compass in the search box turns on Search From All
+(`modern_ui/browse_nav.py`): a search then runs on every active site at once
+(`/search-all`), the results are merged with exact code and title matches first
+(the old app's ranking, also used for one-site searches), and each card shows
+its site. Sites that are blocked or fail are named above the grid. Picking a
+site, category or tag, or turning the compass off, leaves the result.
 
 ## Preview player
 
@@ -42,6 +53,15 @@ serves it through `PreviewProxyServer` (headers, segment cache, prefetch), which
 sends CORS headers for the desktop app only. `src/lib/Player.svelte` plays it
 with hls.js (MP4 streams play directly). Keys: Space/K play, ←/→ 10 s, F full
 screen, M mute. Hearts edit the same saved-video list as the old app.
+
+Below the info card, as in `modern_ui/preview.py`: "More from this category"
+(three videos sharing the most tags with the open one; tags of untagged
+candidates are looked up on jav.guru, at most 8, for up to 15 s) and "More from
+this series" (every part found by `video_identity.extract_series_info` among
+the candidates, HanimeTV's catalog and a site search for the series name,
+sorted by part). Candidates are the related videos, the grid, saved videos and
+view history, from the site being browsed, or from every site after a Search
+From All. The series search across all sites can take some 20-30 s.
 
 ## Downloads
 
@@ -98,9 +118,10 @@ default (running from source keeps the old `download` folder).
 
 ## Settings
 
-`src/lib/SettingsTab.svelte` has General (language), Sources (active sites),
+`src/lib/SettingsTab.svelte` has General (language, theme), Sources (active sites),
 Download (folder, simultaneous downloads, per-video workers, quality, filename
-format, speed), Network proxy, Cloudflare, Saved Videos, History and About.
+format, speed), Network proxy, Cloudflare, Saved Videos, History and About
+(with Updates).
 Values are read and written through `config.py`, so they are the old app's
 preferences.
 
@@ -116,10 +137,27 @@ font (`locales.FONTS`) and the site-provided category and tag-group names
 
 ## Look and feel
 
-The UI copies the customtkinter app (`gui_modern.py`, `modern_ui/`): the dark
-palette from `ui_theme.py` is in `src/lib/theme.css`, and the icons in
-`static/icons/` are copies of the ones in `img/`. The window is frameless and
-`src/lib/TitleBar.svelte` draws the title bar, as the old app does.
+The UI copies the customtkinter app (`gui_modern.py`, `modern_ui/`): both
+palettes from `ui_theme.py` are in `src/lib/theme.css`, and the icons in
+`static/icons/` are copies of the ones in `img/` (`icon(name)` in
+`src/lib/theme.svelte.ts` picks the `_dark` or `_light` file). The window is
+frameless and `src/lib/TitleBar.svelte` draws the title bar, as the old app does.
+
+The theme (system, dark or light) is the old app's `theme` preference: the
+title-bar button cycles it like `gui_modern.py`'s, and Settings > General has
+the same three choices.
+
+## Updates
+
+At start the app checks the latest GitHub release (`updater.check_latest`, the
+old app's check) for a desktop installer, `FetchJAV Desktop_<version>_x64-setup.exe`
+as `tauri build` names it, newer than the running version (the Rust shell passes
+it as `FETCHJAV_DESKTOP_VERSION`). The old app's `.exe` on the same release is
+ignored. When one is found a badge shows in the title bar; Settings > About >
+Updates can download and start the installer, which replaces the app (installed
+app only; from source it only links the release page). To publish an update,
+attach the NSIS installer from `src-tauri/target/release/bundle/nsis/` to the
+release that GitHub marks as latest.
 
 ## Not done yet
 
@@ -128,11 +166,9 @@ palette from `ui_theme.py` is in `src/lib/theme.css`, and the icons in
 - Linux/macOS packages: the config only builds the Windows NSIS installer.
 - Subtitles: the sidecar runs downloads with subtitles off (its venv has no
   speech or translation models), whatever the saved subtitle setting is.
-- Settings not ported yet: Update, Subtitles & AI, theme (light mode), saved
-  videos import/export. The compass ("search all sites") only shows a
-  "coming soon" notice.
-- Player: subtitles (CC), and the "more from this category" and series rows of
-  the old preview page.
+- Settings not ported yet: Subtitles & AI, saved videos import/export.
+- Player: subtitles (CC).
+- Updates are not signed or verified beyond the old updater's checks (size, `MZ`
+  header); Tauri's signed updater plugin would need a signing key.
 - The save folder is kept in the UI's local storage, not in the old app's settings.
-- Light theme. Tag names have no Portuguese or Korean translations yet (they
-  show in English).
+- Tag names have no Portuguese or Korean translations yet (they show in English).

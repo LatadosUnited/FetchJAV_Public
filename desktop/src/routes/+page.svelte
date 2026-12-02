@@ -17,7 +17,9 @@
   import PreviewView from "$lib/PreviewView.svelte";
   import SettingsTab from "$lib/SettingsTab.svelte";
   import { prefs } from "$lib/prefs.svelte";
+  import { icon } from "$lib/theme.svelte";
   import TitleBar, { type Tab } from "$lib/TitleBar.svelte";
+  import { checkForUpdates } from "$lib/update.svelte";
   import VideoCard from "$lib/VideoCard.svelte";
 
   let boot = $state<"connecting" | "ready" | "failed">("connecting");
@@ -33,6 +35,14 @@
 
   let base = $state(""); // category, tag or search URL being listed
   let query = $state("");
+  // The search shown in the grid, so later pages keep its ranking.
+  let siteQuery = $state("");
+  // Search From All (browse_nav.py): the compass toggles the mode; a search
+  // made in it lists every active site's results, tagged with their site.
+  let searchAllMode = $state(false);
+  let allQuery = $state("");
+  let failedSites = $state<string[]>([]);
+  let settingsSection = $state("general");
   let page = $state(1);
   let jumpTo = $state("");
   let videos = $state<Video[]>([]);
@@ -69,6 +79,7 @@
       sites = await api.sites();
       boot = "ready";
       reloadSaved();
+      checkForUpdates(); // quietly; a badge shows in the title bar
       if (sites.length) selectSite(sites[0].key);
     } catch (e) {
       bootError = String(e instanceof Error ? e.message : e);
@@ -92,6 +103,8 @@
 
   function selectSite(key: string) {
     previewStack = [];
+    allQuery = "";
+    siteQuery = "";
     site = key;
     categories = [];
     groups = [];
@@ -118,14 +131,27 @@
 
   function openListing(url: string) {
     previewStack = [];
+    allQuery = "";
+    siteQuery = "";
     base = url;
     page = 1;
     loadPage();
   }
 
   function loadPage() {
-    const [s, b, p] = [site, base, page];
-    run(() => api.page(s, b, p), showVideos);
+    if (allQuery) {
+      const [q, p] = [allQuery, page];
+      run(
+        () => api.searchAll(q, p),
+        (r) => {
+          failedSites = r.failed;
+          showVideos(r.videos);
+        },
+      );
+      return;
+    }
+    const [s, b, p, q] = [site, base, page, siteQuery];
+    run(() => api.page(s, b, p, q), showVideos);
   }
 
   function showVideos(v: Video[]) {
@@ -139,6 +165,18 @@
     if (!q) return;
     previewStack = [];
     page = 1;
+    selected = new Set();
+    if (searchAllMode) {
+      allQuery = q;
+      siteQuery = "";
+      base = "";
+      failedSites = [];
+      videos = [];
+      loadPage();
+      return;
+    }
+    allQuery = "";
+    siteQuery = q;
     const s = site;
     run(
       () => api.search(s, q, 1),
@@ -150,7 +188,7 @@
   }
 
   function goto(p: number) {
-    if (p < 1 || loading || !base) return;
+    if (p < 1 || loading || (!base && !allQuery)) return;
     page = p;
     loadPage();
   }
@@ -178,9 +216,6 @@
     toast = text;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (toast = ""), 2200);
-  }
-  function notYet(what: string) {
-    showToast(t("coming_soon", { feature: what }));
   }
 
   function reloadSaved() {
@@ -222,7 +257,23 @@
   }
 
   function cardRef(v: Video): VideoRef {
-    return { url: v.url, title: v.title, thumbnail: v.thumbnail, duration: v.duration, site };
+    return { url: v.url, title: v.title, thumbnail: v.thumbnail, duration: v.duration, site: v.site || site };
+  }
+
+  /** The compass: turning it off leaves a Search From All result. */
+  function toggleSearchAll() {
+    searchAllMode = !searchAllMode;
+    if (!searchAllMode && allQuery) {
+      allQuery = "";
+      failedSites = [];
+      const first = categories[0]?.url;
+      if (first) openListing(first);
+    }
+  }
+
+  function showUpdate() {
+    settingsSection = "about";
+    tab = "settings";
   }
 
   function openPreview(v: VideoRef) {
@@ -273,7 +324,12 @@
 <svelte:window bind:innerWidth={width} />
 
 <div class="shell">
-  <TitleBar bind:tab onhome={() => (tab = "browse")} onrefresh={() => base && loadPage()} />
+  <TitleBar
+    bind:tab
+    onhome={() => (tab = "browse")}
+    onrefresh={() => (base || allQuery) && loadPage()}
+    onupdate={showUpdate}
+  />
 
   {#if boot === "connecting"}
     <div class="center"><div class="spinner"></div><p>{t("app_starting")}</p></div>
@@ -292,6 +348,7 @@
     {#if tab === "settings"}
       <div class="view">
         <SettingsTab
+          bind:section={settingsSection}
           onopenvideo={previewFromSettings}
           onsiteschange={reloadSites}
           onsavedchange={reloadSaved}
@@ -323,10 +380,17 @@
         <input
           placeholder={t("search_placeholder")}
           bind:value={query}
-          disabled={!currentSite?.search}
+          disabled={!currentSite?.search && !searchAllMode}
         />
-        <button type="button" onclick={() => notYet(t("search_all_title"))} title={t("search_all_tip_off")}>
-          <img src="/icons/icon_compass_dark.png" alt="" />
+        <button
+          type="button"
+          class="compass"
+          class:on={searchAllMode}
+          onclick={toggleSearchAll}
+          title={searchAllMode ? t("search_all_tip_on") : t("search_all_tip_off")}
+          aria-pressed={searchAllMode}
+        >
+          <img src={icon(searchAllMode ? "icon_compass_on" : "icon_compass")} alt="" />
         </button>
         <button type="submit" title={t("search_btn")}><img src="/icons/icon_search.png" alt="" /></button>
       </form>
@@ -354,6 +418,8 @@
         video={previewVideo}
         saved={savedUrls.has(previewVideo.url)}
         pool={videos.map(cardRef)}
+        browseSite={site}
+        allSites={!!allQuery}
         onback={() => (previewStack = previewStack.slice(0, -1))}
         onopen={openPreview}
         onfavorite={toggleFavorite}
@@ -362,7 +428,7 @@
     {/if}
     <div class="body" class:hidden={!!previewVideo}>
       <aside>
-        <h3><img src="/icons/icon_tag_accent_dark.png" alt="" />{sidebarTitle || t("sidebar_title")}</h3>
+        <h3><img src={icon("icon_tag_accent")} alt="" />{sidebarTitle || t("sidebar_title")}</h3>
         {#each groups as g (g.name)}
           {@const open = !!expanded[g.name]}
           <button
@@ -383,11 +449,19 @@
       </aside>
 
       <main class="grid" style:--cols={columns}>
+        {#if allQuery}
+          <div class="heading">
+            <h2>{t("search_all_title")}: {allQuery}</h2>
+            {#if failedSites.length}
+              <span class="failed">{t("search_all_failed", { sites: failedSites.join(", ") })}</span>
+            {/if}
+          </div>
+        {/if}
         {#if loading && videos.length === 0}
           <div class="msg"><div class="spinner"></div></div>
         {:else if error}
           <p class="msg error">{error}</p>
-        {:else if !loading && videos.length === 0 && base}
+        {:else if !loading && videos.length === 0 && (base || allQuery)}
           <p class="msg">{t("no_results")}</p>
         {/if}
         {#each videos as v (v.url)}
@@ -657,10 +731,29 @@
     gap: 16px;
     align-content: start;
   }
+  .heading {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    margin: 2px 2px -4px;
+  }
+  .heading h2 {
+    margin: 0;
+    font-size: 16px;
+    color: var(--accent);
+  }
+  .failed {
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+  .search .compass.on {
+    background: var(--accent-dim);
+  }
   .veil {
     position: fixed;
     inset: 0;
-    background: rgba(13, 13, 17, 0.35);
+    background: color-mix(in srgb, var(--bg) 35%, transparent);
     pointer-events: none;
   }
   .msg {

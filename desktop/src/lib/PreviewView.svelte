@@ -7,15 +7,19 @@
     type PreviewDetails,
     type PreviewSource,
     type RelatedVideo,
+    type SeriesVideo,
     type VideoRef,
   } from "$lib/api";
   import Player from "$lib/Player.svelte";
   import { t } from "$lib/i18n.svelte";
+  import { icon } from "$lib/theme.svelte";
 
   let {
     video,
     saved,
     pool = [],
+    browseSite = "",
+    allSites = false,
     onback,
     onopen,
     onfavorite,
@@ -25,6 +29,10 @@
     saved: boolean;
     /** Videos of the grid the preview was opened from: more related candidates. */
     pool?: VideoRef[];
+    /** Site being browsed: "more from" candidates stay on it... */
+    browseSite?: string;
+    /** ...unless the grid is a Search From All result. */
+    allSites?: boolean;
     onback: () => void;
     onopen: (v: VideoRef) => void;
     onfavorite: (v: VideoRef) => void;
@@ -35,12 +43,17 @@
   let details = $state<PreviewDetails | null>(null);
   let loadError = $state("");
   let copied = $state("");
+  // "More from this category" / "More from this series"; null while loading.
+  let category = $state<RelatedVideo[] | null>(null);
+  let series = $state<SeriesVideo[] | null>(null);
 
   // Reload whenever another video is opened; drop answers for older ones.
   $effect(() => {
     const v = video;
     source = null;
     details = null;
+    category = null;
+    series = null;
     loadError = "";
     preview
       .open(v)
@@ -48,9 +61,36 @@
       .catch((e) => v === video && (loadError = String(e instanceof Error ? e.message : e)));
     preview
       .details(v)
-      .then((d) => v === video && (details = d))
-      .catch(() => {});
+      .then((d) => {
+        if (v !== video) return;
+        details = d;
+        loadMore(v, d);
+      })
+      .catch(() => {
+        if (v !== video) return;
+        category = [];
+        series = [];
+      });
   });
+
+  /** Both sections use the related videos and the grid as candidates. */
+  function loadMore(v: VideoRef, d: PreviewDetails) {
+    const body = {
+      video: { ...v, title: v.title || d.code },
+      site: v.site || browseSite,
+      pool: [...d.related.map(related), ...pool],
+      tags: d.tags,
+      all_sites: allSites,
+    };
+    preview
+      .category(body)
+      .then((c) => v === video && (category = c))
+      .catch(() => v === video && (category = []));
+    preview
+      .series(body)
+      .then((s) => v === video && (series = s))
+      .catch(() => v === video && (series = []));
+  }
 
   const RELATED_SHOWN = 10;
   const CODE_RE = /([a-z]{2,6}-\d{3,5})/i;
@@ -61,7 +101,8 @@
   const relatedList = $derived.by(() => {
     if (!details) return [];
     const own = codeOf({ ...video, title: details.code || video.title });
-    const seen = new Set([video.url]);
+    // The category row's videos are not repeated here (preview.py).
+    const seen = new Set([video.url, ...(category ?? []).map((c) => c.url)]);
     const out: VideoRef[] = [];
     for (const v of [...details.related.map(related), ...pool]) {
       if (seen.has(v.url) || (own && codeOf(v) === own)) continue;
@@ -122,11 +163,11 @@
       {#if duration}<span class="chip">{duration}</span>{/if}
       <div class="actions">
         <button class="heart" class:on={saved} onclick={() => onfavorite({ ...video, title })} aria-label={t("card_save_tip")} title={t("card_save_tip")}>
-          <img src={saved ? "/icons/icon_heart_filled_dark.png" : "/icons/icon_heart_white.png"} alt="" />
+          {#if saved}<img src={icon("icon_heart_filled")} alt="" />{:else}<img class="mono-icon" src="/icons/icon_heart_white.png" alt="" />{/if}
         </button>
         <button onclick={() => onqueue({ ...video, title }, false)}><span class="plus">+</span> {t("add_to_queue")}</button>
         <button onclick={() => onqueue({ ...video, title }, true)}>
-          <img src="/icons/icon_download_dark.png" alt="" /> {t("download_btn")}
+          <img src={icon("icon_download")} alt="" /> {t("download_btn")}
         </button>
       </div>
     </div>
@@ -176,6 +217,26 @@
         </div>
       {/if}
     </div>
+
+    {#if category === null || category.length}
+      <h2 class="more">{t("preview_more_from_category")}</h2>
+      {#if category === null}
+        <div class="spinner small left"></div>
+      {:else}
+        <div class="more-grid">
+          {#each category as c (c.url)}{@render moreCard(c, "")}{/each}
+        </div>
+      {/if}
+    {/if}
+
+    {#if series && series.length > 1}
+      <h2 class="more">
+        {t("preview_more_from_series")} <small>{t("series_parts", { n: series.length })}</small>
+      </h2>
+      <div class="more-grid">
+        {#each series as s (s.url)}{@render moreCard(s, s.part_label)}{/each}
+      </div>
+    {/if}
   </section>
 
   <aside>
@@ -197,6 +258,19 @@
     {/each}
   </aside>
 </div>
+
+{#snippet moreCard(v: RelatedVideo, part: string)}
+  {@const current = v.url === video.url}
+  <button class="more-card" class:current onclick={() => !current && onopen(related(v))}>
+    <div class="cover">
+      {#if v.thumbnail}<img src={api.thumbUrl(v.thumbnail)} alt="" loading="lazy" />{/if}
+      {#if part}<span class="part">{part}</span>{/if}
+      {#if v.duration}<span class="dur">{v.duration}</span>{/if}
+    </div>
+    <span class="rtitle">{v.title}</span>
+    {#if v.site && allSites}<span class="chip small">{v.site}</span>{/if}
+  </button>
+{/snippet}
 
 <style>
   .preview {
@@ -435,6 +509,65 @@
     width: 22px;
     height: 22px;
     margin: 20px auto;
+  }
+  .spinner.left {
+    margin: 10px 4px;
+  }
+
+  /* "More from this category / series" rows (preview.py: three columns). */
+  h2.more {
+    margin: 22px 0 10px;
+    font-size: 15px;
+  }
+  h2.more small {
+    margin-left: 6px;
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+  .more-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .more-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px;
+    text-align: left;
+    background: var(--bg-card);
+    border: 1px solid var(--border-card);
+    border-radius: var(--card-radius);
+  }
+  .more-card:hover {
+    border-color: var(--border-hover);
+  }
+  .more-card.current {
+    border: 2px solid var(--accent);
+    cursor: default;
+  }
+  .more-card .cover {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    background: #000;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .more-card .cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .part {
+    position: absolute;
+    left: 6px;
+    top: 6px;
+    padding: 2px 7px;
+    background: var(--accent);
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #fff;
   }
   @keyframes spin {
     to {

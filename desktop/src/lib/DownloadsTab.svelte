@@ -6,6 +6,7 @@
   import { downloads, inTauri, type DownloadItem, type DownloadsSnapshot } from "$lib/api";
   import { prefs, setDest } from "$lib/prefs.svelte";
   import { t } from "$lib/i18n.svelte";
+  import { icon } from "$lib/theme.svelte";
 
   let { onstatus }: { onstatus: (text: string) => void } = $props();
 
@@ -103,10 +104,10 @@
       <div class="field">
         <input value={dest} onchange={(e) => setDest(e.currentTarget.value.trim())} spellcheck="false" />
         <button class="icon" onclick={() => act(() => downloads.openFolder(prefs.dest))} title={t("open_btn")}>
-          <img src="/icons/icon_open_dark.png" alt={t("open_btn")} />
+          <img src={icon("icon_open")} alt={t("open_btn")} />
         </button>
         <button class="icon" onclick={browse} title={t("browse_folder")} disabled={!inTauri}>
-          <img src="/icons/icon_browse_dark.png" alt={t("browse_folder")} />
+          <img src={icon("icon_browse")} alt={t("browse_folder")} />
         </button>
       </div>
       <span class="dim">{t("speed_limit")}</span>

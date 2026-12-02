@@ -2,7 +2,10 @@
   // Custom title bar, as in gui_modern.py: logo, centered tabs, refresh and
   // window buttons. The window itself has no native decorations.
   import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { settings } from "$lib/api";
   import { t } from "$lib/i18n.svelte";
+  import { icon, nextThemeMode, setThemeMode, theme } from "$lib/theme.svelte";
+  import { update } from "$lib/update.svelte";
 
   export type Tab = "browse" | "download" | "settings";
 
@@ -10,7 +13,18 @@
     tab = $bindable<Tab>("browse"),
     onhome,
     onrefresh,
-  }: { tab?: Tab; onhome: () => void; onrefresh: () => void } = $props();
+    onupdate,
+  }: { tab?: Tab; onhome: () => void; onrefresh: () => void; onupdate: () => void } = $props();
+
+  const THEME_GLYPH = { system: "◐", light: "☀", dark: "☾" } as const;
+  const themeName = (m: string) => t(`theme_${m}`);
+
+  /** gui_modern.py's theme button; the choice is saved for both apps. */
+  function cycleTheme() {
+    const mode = nextThemeMode();
+    setThemeMode(mode);
+    settings.set("theme", mode).catch(() => {});
+  }
 
   // Looked up on click so the UI also renders in a plain browser (dev only).
   const win = {
@@ -29,7 +43,7 @@
   <button class="brand" onclick={onhome} title={t("tab_browse")}>
     <img class="logo" src="/icons/logo.png" alt="" />
     <span>Fetch</span>
-    <img class="jav" src="/icons/jav_gradient_dark.png" alt="JAV" />
+    <img class="jav" src={icon("jav_gradient")} alt="JAV" />
   </button>
 
   <nav data-tauri-drag-region>
@@ -42,8 +56,21 @@
   </nav>
 
   <div class="right">
+    {#if update.result?.state === "available"}
+      <button class="badge" onclick={onupdate} title={t("update_available", { version: update.result.version ?? "" })}>
+        {t("update_new_badge")}
+      </button>
+    {/if}
+    <button
+      class="icon theme"
+      onclick={cycleTheme}
+      title={t("theme_toggle", { mode: themeName(theme.mode) })}
+      aria-label={t("theme_toggle", { mode: themeName(theme.mode) })}
+    >
+      {THEME_GLYPH[theme.mode]}
+    </button>
     <button class="icon refresh" onclick={onrefresh} title={t("refresh_btn")}>
-      <img src="/icons/icon_refresh_dark.png" alt={t("refresh_btn")} />
+      <img src={icon("icon_refresh")} alt={t("refresh_btn")} />
     </button>
     <button class="win" onclick={() => win.minimize()} aria-label={t("window_minimize")}>
       <svg viewBox="0 0 10 10"><path d="M1 5h8" /></svg>
@@ -120,6 +147,30 @@
     display: flex;
     align-items: center;
     height: 100%;
+  }
+  .badge {
+    margin-right: 14px;
+    padding: 3px 10px;
+    border: 1px solid var(--success);
+    border-radius: 12px;
+    color: var(--success);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .badge:hover {
+    background: var(--success-dim);
+  }
+  .theme {
+    width: 28px;
+    height: 28px;
+    margin-right: 8px;
+    border-radius: 6px;
+    font-size: 16px;
+    color: var(--text-2);
+  }
+  .theme:hover {
+    color: var(--text);
+    background: var(--bg-card-hover);
   }
   .refresh {
     margin-right: 12px;

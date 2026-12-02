@@ -13,9 +13,11 @@ exits when its stdin closes, so it never outlives the desktop app.
 import argparse
 import json
 import os
+import re
 import sys
 import threading
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
@@ -33,11 +35,17 @@ from M3U8Sites.M3U8Crawler import MirrorsBlockedError  # noqa: E402
 from M3U8Sites.SiteJableTV import JableTVBrowser  # noqa: E402
 from modern_ui.sites import JABLE_EN_TAG_GROUPS, MISS_AV_HEADER_NAV, SITES  # noqa: E402
 from ssl_util import SharedSSLAdapter  # noqa: E402
-from video_identity import detect_video_card_badges  # noqa: E402
+from video_identity import (  # noqa: E402
+    canonical_code,
+    detect_video_card_badges,
+    url_slug,
+    video_code,
+)
 
 from downloads_api import Downloads, DownloadsError  # noqa: E402
 from preview_api import PreviewError, Previews  # noqa: E402
 from settings_api import Settings, SettingsError  # noqa: E402
+from update_api import Updates, UpdateError  # noqa: E402
 
 # Same UI language the customtkinter app uses (site names, tags, categories).
 locales.set_lang(config.get_ui_lang() or 'en')
@@ -49,6 +57,7 @@ MAX_BODY_BYTES = 1024 * 1024
 DOWNLOADS = None  # Downloads, created in main()
 PREVIEWS = None  # Previews, created in main()
 SETTINGS = None  # Settings, created in main()
+UPDATES = Updates()
 
 _thumb_session = requests.Session()
 _thumb_session.mount('https://', SharedSSLAdapter(pool_connections=8, pool_maxsize=32))
@@ -158,6 +167,69 @@ def _fetch_videos(site, url):
     ]
 
 
+def _rank_search_results(videos, query):
+    """Exact code / title matches first, the rest in the site's order.
+
+    Same rules as modern_ui/browse_nav._rank_search_results.
+    """
+    q = str(query or '').strip()
+    if not videos or not q:
+        return list(videos or [])
+    target_code = canonical_code(q).strip().casefold()
+    norm_query = re.sub(r'[^a-zA-Z0-9]', '', q.lower())
+
+    def score(item):
+        v_title = str(item.get('title', '') or '').strip()
+        v_url = str(item.get('url', '') or '').strip()
+        v_slug = url_slug(v_url).casefold()
+        v_c = (video_code(item) or canonical_code(v_title) or canonical_code(v_url) or '').casefold()
+        if target_code and (v_slug == target_code or v_slug.startswith(f'{target_code}-')
+                            or v_slug.startswith(f'{target_code}_')):
+            return 0
+        if target_code and v_title.lower().startswith(target_code):
+            return 1
+        if target_code and v_c == target_code:
+            return 2
+        norm_title = re.sub(r'[^a-zA-Z0-9]', '', v_title.lower())
+        if norm_query and norm_title == norm_query:
+            return 3
+        if norm_query and norm_title.startswith(norm_query):
+            return 4
+        return 5
+
+    return sorted(videos, key=score)
+
+
+def _search_all(query, page):
+    """Search From All: the same query on every active site, merged.
+
+    As modern_ui/browse_nav._load_page_all_sites, each video carries the site
+    it came from. Sites that fail or are blocked are listed in "failed".
+    """
+    inactive = set(config.get_inactive_sites())
+    keys = [k for k in SITES if k not in inactive] or list(SITES)
+    jobs = {}
+    for key in keys:
+        try:
+            jobs[key] = _page_url(key, _search_base(key, query), page)
+        except ApiError:
+            continue  # site without search
+    results, failed = {}, []
+    with ThreadPoolExecutor(max_workers=max(1, len(jobs))) as pool:
+        futures = {pool.submit(_fetch_videos, key, url): key for key, url in jobs.items()}
+        for future, key in futures.items():
+            try:
+                results[key] = future.result()
+            except Exception as exc:
+                print(f'[search all] {key}: {exc}', file=sys.stderr, flush=True)
+                failed.append(key)
+    merged = []
+    for key in jobs:  # keep the site order of the site bar
+        for v in results.get(key, []):
+            merged.append(dict(v, site=key))
+    return _rank_search_results(merged, query), failed
+
+
 def _thumb_request(url):
     """Headers and cookies for a cover, as modern_ui/images._thumbnail_request_context."""
     hdrs = dict(config.headers)
@@ -242,7 +314,7 @@ def make_handler(token):
                     raise ApiError(404, f'no route: {method} {parsed.path}')
                 arg = self._json_body() if method == 'POST' else params
                 getattr(self, route)(arg)
-            except (ApiError, DownloadsError, PreviewError, SettingsError) as e:
+            except (ApiError, DownloadsError, PreviewError, SettingsError, UpdateError) as e:
                 self._send_json(e.status, {'error': e.message})
             except Exception as e:  # keep the server alive on adapter bugs
                 traceback.print_exc()
@@ -273,6 +345,7 @@ def make_handler(token):
             self._send_json(200, {
                 'lang': lang,
                 'font': locales.ui_font(),
+                'theme': config.get_theme(),  # needed at start, like the font
                 'languages': [{'code': c, 'name': n} for c, n in locales.LANGUAGES],
                 'strings': strings,
             })
@@ -304,6 +377,9 @@ def make_handler(token):
             base = _require(params, 'base')
             page = _int_param(params, 'page', 1)
             videos = _fetch_videos(site, _page_url(site, base, page))
+            query = (params.get('q') or [''])[0].strip()
+            if query:  # later pages of a search keep the same ranking
+                videos = _rank_search_results(videos, query)
             self._send_json(200, {'page': page, 'videos': videos})
 
         def r_search(self, params):
@@ -311,8 +387,14 @@ def make_handler(token):
             query = _require(params, 'q')
             page = _int_param(params, 'page', 1)
             base = _search_base(site, query)
-            videos = _fetch_videos(site, _page_url(site, base, page))
+            videos = _rank_search_results(_fetch_videos(site, _page_url(site, base, page)), query)
             self._send_json(200, {'page': page, 'base': base, 'videos': videos})
+
+        def r_search_all(self, params):
+            query = _require(params, 'q')
+            page = _int_param(params, 'page', 1)
+            videos, failed = _search_all(query, page)
+            self._send_json(200, {'page': page, 'videos': videos, 'failed': failed})
 
         def r_thumb(self, params):
             """Proxy a thumbnail so the WebView gets it with the right headers."""
@@ -384,6 +466,12 @@ def make_handler(token):
             video = _video(body)
             self._send_json(200, PREVIEWS.details(video, video.get('site', '')))
 
+        def r_preview_category(self, body):
+            self._send_json(200, PREVIEWS.category(body))
+
+        def r_preview_series(self, body):
+            self._send_json(200, PREVIEWS.series(body))
+
         def r_saved(self, _params):
             self._send_json(200, {'urls': PREVIEWS.saved_urls()})
 
@@ -419,6 +507,15 @@ def make_handler(token):
             SETTINGS.saved_clear()
             self._send_json(200, {'videos': []})
 
+        def r_update_check(self, _params):
+            self._send_json(200, UPDATES.check())
+
+        def r_update_install(self, _body):
+            self._send_json(200, UPDATES.install())
+
+        def r_update_status(self, _params):
+            self._send_json(200, UPDATES.status())
+
         def r_open_data_folder(self, _body):
             SETTINGS.open_data_folder()
             self._send_json(200, {'ok': True})
@@ -452,6 +549,7 @@ ROUTES = {
     ('GET', '/sidebar'): 'r_sidebar',
     ('GET', '/page'): 'r_page',
     ('GET', '/search'): 'r_search',
+    ('GET', '/search-all'): 'r_search_all',
     ('GET', '/thumb'): 'r_thumb',
     ('GET', '/downloads'): 'r_downloads',
     ('POST', '/downloads/add'): 'r_dl_add',
@@ -464,6 +562,8 @@ ROUTES = {
     ('POST', '/downloads/open-folder'): 'r_dl_open_folder',
     ('POST', '/preview/open'): 'r_preview_open',
     ('POST', '/preview/details'): 'r_preview_details',
+    ('POST', '/preview/category'): 'r_preview_category',
+    ('POST', '/preview/series'): 'r_preview_series',
     ('GET', '/saved'): 'r_saved',
     ('POST', '/saved/toggle'): 'r_saved_toggle',
     ('GET', '/saved/list'): 'r_saved_list',
@@ -475,6 +575,9 @@ ROUTES = {
     ('POST', '/history/remove'): 'r_history_remove',
     ('POST', '/history/clear'): 'r_history_clear',
     ('POST', '/open-data-folder'): 'r_open_data_folder',
+    ('GET', '/update/check'): 'r_update_check',
+    ('POST', '/update/install'): 'r_update_install',
+    ('GET', '/update/status'): 'r_update_status',
 }
 
 

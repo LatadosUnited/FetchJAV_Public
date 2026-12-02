@@ -3,6 +3,7 @@
 // Reading i18n.strings inside t() keeps every template reactive: switching
 // the language in Settings updates the whole UI at once.
 import { api } from "$lib/api";
+import { setThemeMode } from "$lib/theme.svelte";
 
 // Shown before the core answers (boot screen), and for unknown keys.
 const FALLBACK: Record<string, string> = {
@@ -35,4 +36,5 @@ export async function loadI18n(): Promise<void> {
   root.lang = r.lang;
   // locales.FONTS: the font the classic app uses for this language.
   root.style.setProperty("--font", `"${r.font}", "Segoe UI", system-ui, sans-serif`);
+  setThemeMode(r.theme); // the saved theme, shared with the classic app
 }

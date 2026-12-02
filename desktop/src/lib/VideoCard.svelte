@@ -3,6 +3,7 @@
   // subtitle badges, two-line title, then heart / Preview / Select.
   import { api, type Video } from "$lib/api";
   import { t } from "$lib/i18n.svelte";
+  import { icon } from "$lib/theme.svelte";
 
   let {
     video,
@@ -34,13 +35,15 @@
       </div>
     {/if}
     {#if video.duration}<span class="dur">{video.duration}</span>{/if}
+    <!-- Source site on Search From All results (browse_grid.py's site chip). -->
+    {#if video.site}<span class="site">{video.site}</span>{/if}
   </button>
 
   <p class="title" title={video.title}>{video.title}</p>
 
   <div class="actions">
     <button class="heart" class:on={saved} onclick={onfavorite} aria-label={t("card_save_tip")} title={t("card_save_tip")}>
-      <img src={saved ? "/icons/icon_heart_filled_dark.png" : "/icons/icon_heart_white.png"} alt="" />
+      {#if saved}<img src={icon("icon_heart_filled")} alt="" />{:else}<img class="mono-icon" src="/icons/icon_heart_white.png" alt="" />{/if}
     </button>
     <button onclick={onpreview}>{t("preview")}</button>
     <button class="sel" onclick={onselect}>{selected ? t("selected") : t("select")}</button>
@@ -88,6 +91,16 @@
     border-radius: 4px;
     font: 700 11px var(--mono);
     color: #fff;
+  }
+  .site {
+    position: absolute;
+    left: 7px;
+    top: 7px;
+    padding: 1px 6px;
+    background: #0c0c11;
+    border-radius: 4px;
+    font: 700 10px var(--mono);
+    color: #9a938d;
   }
   .badges {
     position: absolute;

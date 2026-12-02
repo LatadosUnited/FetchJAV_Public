@@ -25,6 +25,8 @@ export interface Video {
   thumbnail: string;
   duration: string;
   badges: Badge[];
+  /** Source site, on Search From All results. */
+  site?: string;
 }
 export interface SidebarGroup {
   name: string;
@@ -77,6 +79,21 @@ export interface RelatedVideo {
   duration: string;
   site: string;
 }
+/** A "More from this series" card: the related fields plus its part. */
+export interface SeriesVideo extends RelatedVideo {
+  part_label: string;
+}
+/** What /preview/category and /preview/series read. */
+export interface MoreRequest {
+  video: VideoRef;
+  /** Site being browsed (candidates from other sites are left out). */
+  site: string;
+  /** Related videos and the grid's videos. */
+  pool: VideoRef[];
+  tags?: string[];
+  /** Search From All is on: keep candidates from every site. */
+  all_sites: boolean;
+}
 export interface PreviewDetails {
   actor: string[];
   actress: string[];
@@ -97,8 +114,18 @@ export interface VideoRef {
   site?: string;
 }
 
+export interface UpdateCheck {
+  state: "available" | "uptodate" | "failed";
+  current: string;
+  version?: string;
+  notes?: string;
+  page?: string;
+  can_install?: boolean;
+}
+
 export interface SettingsSnapshot {
   lang: string;
+  theme: "system" | "dark" | "light";
   languages: { code: string; name: string }[];
   sites: { key: string; active: boolean }[];
   concurrency: number;
@@ -202,6 +229,16 @@ export const downloads = {
 export const preview = {
   open: (v: VideoRef) => post<PreviewSource>("/preview/open", v),
   details: (v: VideoRef) => post<PreviewDetails>("/preview/details", v),
+  category: (body: MoreRequest) =>
+    post<{ videos: RelatedVideo[] }>("/preview/category", body).then((r) => r.videos),
+  series: (body: MoreRequest) =>
+    post<{ base: string; videos: SeriesVideo[] }>("/preview/series", body).then((r) => r.videos),
+};
+
+export const updates = {
+  check: () => get<UpdateCheck>("/update/check"),
+  install: () => post<{ state: string; pct: number }>("/update/install"),
+  status: () => get<{ state: string; pct: number }>("/update/status"),
 };
 
 export const saved = {
@@ -229,6 +266,7 @@ export const api = {
     get<{
       lang: string;
       font: string;
+      theme: "system" | "dark" | "light";
       languages: { code: string; name: string }[];
       strings: Record<string, string>;
     }>("/i18n"),
@@ -237,10 +275,14 @@ export const api = {
     get<{ categories: Category[] }>("/categories", { site }).then((r) => r.categories),
   sidebar: (site: string) =>
     get<{ title: string; groups: SidebarGroup[] }>("/sidebar", { site }),
-  page: (site: string, base: string, page: number) =>
-    get<{ videos: Video[] }>("/page", { site, base, page }).then((r) => r.videos),
+  /** `q`: the search shown, so later pages keep its ranking. */
+  page: (site: string, base: string, page: number, q = "") =>
+    get<{ videos: Video[] }>("/page", { site, base, page, ...(q ? { q } : {}) }).then((r) => r.videos),
   search: (site: string, q: string, page: number) =>
     get<{ videos: Video[]; base: string }>("/search", { site, q, page }),
+  /** Search From All: every active site; `failed` lists the sites that did not load. */
+  searchAll: (q: string, page: number) =>
+    get<{ videos: Video[]; failed: string[] }>("/search-all", { q, page }),
   thumbUrl: (url: string) =>
     conn && url.startsWith("https://")
       ? `${conn.base}/thumb?${new URLSearchParams({ token: conn.token, url })}`
