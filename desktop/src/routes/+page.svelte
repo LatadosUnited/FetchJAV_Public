@@ -1,9 +1,19 @@
 <script lang="ts">
   import "$lib/theme.css";
   import { onMount } from "svelte";
-  import { openUrl } from "@tauri-apps/plugin-opener";
-  import { api, connect, downloads, type Category, type SidebarGroup, type Site, type Video } from "$lib/api";
+  import {
+    api,
+    connect,
+    downloads,
+    saved,
+    type Category,
+    type SidebarGroup,
+    type Site,
+    type Video,
+    type VideoRef,
+  } from "$lib/api";
   import DownloadsTab from "$lib/DownloadsTab.svelte";
+  import PreviewView from "$lib/PreviewView.svelte";
   import { prefs } from "$lib/prefs.svelte";
   import TitleBar, { type Tab } from "$lib/TitleBar.svelte";
   import VideoCard from "$lib/VideoCard.svelte";
@@ -31,6 +41,16 @@
   // Download queue status line (modern_ui/downloads_tab._refresh_downloads).
   let queueStatus = $state("Ready");
 
+  // Preview page: the open video and the ones it was reached from (Back).
+  let previewStack = $state<VideoRef[]>([]);
+  const previewVideo = $derived(previewStack.at(-1) ?? null);
+  let savedUrls = $state<Set<string>>(new Set());
+
+  // The preview stays mounted on other tabs; don't keep playing out of sight.
+  $effect(() => {
+    if (tab !== "browse") document.querySelector<HTMLVideoElement>(".preview video")?.pause();
+  });
+
   let width = $state(1280);
   // ui_theme.browse_columns_for_width
   const columns = $derived(width >= 1500 ? 4 : width >= 980 ? 3 : width >= 480 ? 2 : 1);
@@ -45,6 +65,10 @@
       await connect();
       sites = await api.sites();
       boot = "ready";
+      saved
+        .urls()
+        .then((urls) => (savedUrls = new Set(urls)))
+        .catch(() => {});
       if (sites.length) selectSite(sites[0].key);
     } catch (e) {
       bootError = String(e instanceof Error ? e.message : e);
@@ -67,6 +91,7 @@
   }
 
   function selectSite(key: string) {
+    previewStack = [];
     site = key;
     categories = [];
     groups = [];
@@ -92,6 +117,7 @@
   }
 
   function openListing(url: string) {
+    previewStack = [];
     base = url;
     page = 1;
     loadPage();
@@ -111,6 +137,7 @@
     e?.preventDefault();
     const q = query.trim();
     if (!q) return;
+    previewStack = [];
     page = 1;
     const s = site;
     run(
@@ -154,6 +181,38 @@
   }
   function notYet(what: string) {
     showToast(`${what}: em breve no app novo`);
+  }
+
+  function cardRef(v: Video): VideoRef {
+    return { url: v.url, title: v.title, thumbnail: v.thumbnail, duration: v.duration, site };
+  }
+
+  function openPreview(v: VideoRef) {
+    if (previewVideo?.url === v.url) return;
+    previewStack = [...previewStack, v];
+  }
+
+  async function toggleFavorite(v: VideoRef) {
+    try {
+      const on = await saved.toggle(v);
+      const next = new Set(savedUrls);
+      if (on) next.add(v.url);
+      else next.delete(v.url);
+      savedUrls = next;
+      showToast(on ? "Saved to favorites" : "Removed from favorites");
+    } catch (e) {
+      showToast(String(e instanceof Error ? e.message : e));
+    }
+  }
+
+  async function queueOne(v: VideoRef, start: boolean) {
+    try {
+      const names = v.title ? { [v.url]: v.title } : {};
+      const { added } = await downloads.add([v.url], names, start, prefs.dest);
+      showToast(added ? (start ? "Download started" : "Added to the list") : "Already in the queue");
+    } catch (e) {
+      showToast(String(e instanceof Error ? e.message : e));
+    }
   }
 
   /** Add to Queue (start = false) or Download Selected (start = true). */
@@ -245,7 +304,18 @@
       <button class="btn primary" onclick={() => queueSelected(true)}>Download Selected</button>
     </div>
 
-    <div class="body">
+    {#if previewVideo}
+      <PreviewView
+        video={previewVideo}
+        saved={savedUrls.has(previewVideo.url)}
+        pool={videos.map(cardRef)}
+        onback={() => (previewStack = previewStack.slice(0, -1))}
+        onopen={openPreview}
+        onfavorite={toggleFavorite}
+        onqueue={queueOne}
+      />
+    {/if}
+    <div class="body" class:hidden={!!previewVideo}>
       <aside>
         <h3><img src="/icons/icon_tag_accent_dark.png" alt="" />{sidebarTitle}</h3>
         {#each groups as g (g.name)}
@@ -280,15 +350,16 @@
             video={v}
             selected={selected.has(v.url)}
             onselect={() => toggleSelect(v.url)}
-            onpreview={() => openUrl(v.url)}
-            onfavorite={() => notYet("Favorites")}
+            saved={savedUrls.has(v.url)}
+            onpreview={() => openPreview(cardRef(v))}
+            onfavorite={() => toggleFavorite(cardRef(v))}
           />
         {/each}
         {#if loading && videos.length}<div class="veil"></div>{/if}
       </main>
     </div>
 
-    <footer>
+    <footer class:hidden={!!previewVideo}>
       <span class="status">{selected.size ? `${selected.size} Selected` : loading ? "Loading…" : queueStatus}</span>
       <nav>
         <button onclick={() => goto(1)} disabled={page <= 1 || loading}>« First</button>
@@ -322,7 +393,9 @@
     display: flex;
     flex-direction: column;
   }
-  .view.hidden {
+  .view.hidden,
+  .body.hidden,
+  footer.hidden {
     display: none;
   }
 

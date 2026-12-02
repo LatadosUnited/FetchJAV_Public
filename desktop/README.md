@@ -9,7 +9,8 @@ desktop/
 ├── src-tauri/           Rust shell; src/sidecar.rs starts and stops the Python core
 └── sidecar/
     ├── fetchjav_api.py  Local API over the repo's site adapters (modern_ui/sites.py)
-    └── downloads_api.py Download queue over modern_ui/downloads.DownloadManager
+    ├── downloads_api.py Download queue over modern_ui/downloads.DownloadManager
+    └── preview_api.py   Preview streams (video_preview.py), details, saved videos
 ```
 
 ## How it works
@@ -25,10 +26,21 @@ desktop/
    for resume, saves the queue and exits; Rust kills it after 5 s if it has not.
 
 API (GET): `/health`, `/sites`, `/categories?site=`, `/sidebar?site=`,
-`/page?site=&base=&page=`, `/search?site=&q=&page=`, `/thumb?url=`, `/downloads`.
+`/page?site=&base=&page=`, `/search?site=&q=&page=`, `/thumb?url=`, `/downloads`,
+`/saved`.
 API (POST, JSON body): `/downloads/add`, `/downloads/url`, `/downloads/retry`,
 `/downloads/remove`, `/downloads/cancel-all`, `/downloads/clear`,
-`/downloads/speed`, `/downloads/open-folder`.
+`/downloads/speed`, `/downloads/open-folder`, `/preview/open`, `/preview/details`,
+`/saved/toggle`.
+
+## Preview player
+
+`Preview` on a card opens the preview page (`src/lib/PreviewView.svelte`): the
+sidecar resolves the stream with `video_preview.resolve_preview_source` and
+serves it through `PreviewProxyServer` (headers, segment cache, prefetch), which
+sends CORS headers for the desktop app only. `src/lib/Player.svelte` plays it
+with hls.js (MP4 streams play directly). Keys: Space/K play, ←/→ 10 s, F full
+screen, M mute. Hearts edit the same saved-video list as the old app.
 
 ## Downloads
 
@@ -77,7 +89,9 @@ palette from `ui_theme.py` is in `src/lib/theme.css`, and the icons in
 - Content Security Policy (`app.security.csp` is still `null`).
 - Subtitles: the sidecar runs downloads with subtitles off (its venv has no
   speech or translation models), whatever the saved subtitle setting is.
-- Preview player and Settings screens. The heart and compass buttons only show a
-  "coming soon" notice; "Preview" opens the page in the system browser.
+- Settings screen; the compass ("search all sites") only shows a "coming soon"
+  notice.
+- Player: subtitles (CC), and the "more from this category" and series rows of
+  the old preview page.
 - The save folder is kept in the UI's local storage, not in the old app's settings.
 - Light theme and UI languages other than English.

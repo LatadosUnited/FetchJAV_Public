@@ -36,6 +36,7 @@ from ssl_util import SharedSSLAdapter  # noqa: E402
 from video_identity import detect_video_card_badges  # noqa: E402
 
 from downloads_api import Downloads, DownloadsError  # noqa: E402
+from preview_api import PreviewError, Previews  # noqa: E402
 
 # Same UI language the customtkinter app uses (site names, tags, categories).
 locales.set_lang(config.get_ui_lang() or 'en')
@@ -45,6 +46,7 @@ MAX_THUMB_BYTES = 8 * 1024 * 1024
 MAX_BODY_BYTES = 1024 * 1024
 
 DOWNLOADS = None  # Downloads, created in main()
+PREVIEWS = None  # Previews, created in main()
 
 _thumb_session = requests.Session()
 _thumb_session.mount('https://', SharedSSLAdapter(pool_connections=8, pool_maxsize=32))
@@ -238,7 +240,7 @@ def make_handler(token):
                     raise ApiError(404, f'no route: {method} {parsed.path}')
                 arg = self._json_body() if method == 'POST' else params
                 getattr(self, route)(arg)
-            except (ApiError, DownloadsError) as e:
+            except (ApiError, DownloadsError, PreviewError) as e:
                 self._send_json(e.status, {'error': e.message})
             except Exception as e:  # keep the server alive on adapter bugs
                 traceback.print_exc()
@@ -360,7 +362,27 @@ def make_handler(token):
             DOWNLOADS.open_folder(_dest(body))
             self._send_json(200, {'ok': True})
 
+        # ── preview & saved videos (desktop/sidecar/preview_api.py) ──
+        def r_preview_open(self, body):
+            self._send_json(200, PREVIEWS.open(_video(body)))
+
+        def r_preview_details(self, body):
+            video = _video(body)
+            self._send_json(200, PREVIEWS.details(video, video.get('site', '')))
+
+        def r_saved(self, _params):
+            self._send_json(200, {'urls': PREVIEWS.saved_urls()})
+
+        def r_saved_toggle(self, body):
+            self._send_json(200, {'saved': PREVIEWS.toggle_saved(_video(body))})
+
     return Handler
+
+
+def _video(body):
+    """A listing card as the UI sends it: url plus optional title etc."""
+    return {k: body[k] for k in ('url', 'title', 'thumbnail', 'duration', 'site')
+            if isinstance(body.get(k), str)}
 
 
 def _body_str(body, name):
@@ -392,15 +414,20 @@ ROUTES = {
     ('POST', '/downloads/clear'): 'r_dl_clear',
     ('POST', '/downloads/speed'): 'r_dl_speed',
     ('POST', '/downloads/open-folder'): 'r_dl_open_folder',
+    ('POST', '/preview/open'): 'r_preview_open',
+    ('POST', '/preview/details'): 'r_preview_details',
+    ('GET', '/saved'): 'r_saved',
+    ('POST', '/saved/toggle'): 'r_saved_toggle',
 }
 
 
 def _shutdown():
-    if DOWNLOADS is not None:
-        try:
-            DOWNLOADS.shutdown()
-        except Exception:
-            traceback.print_exc()
+    for part in (DOWNLOADS, PREVIEWS):
+        if part is not None:
+            try:
+                part.shutdown()
+            except Exception:
+                traceback.print_exc()
 
 
 def _exit_when_parent_dies():
@@ -433,8 +460,9 @@ def main(argv=None):
         except (AttributeError, ValueError):
             pass
 
-    global DOWNLOADS
+    global DOWNLOADS, PREVIEWS
     DOWNLOADS = Downloads()
+    PREVIEWS = Previews()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(args.token))
     server.daemon_threads = True
     if not args.no_stdin_watch:

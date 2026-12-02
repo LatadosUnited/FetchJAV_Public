@@ -6,12 +6,14 @@
   let {
     video,
     selected,
+    saved = false,
     onselect,
     onpreview,
     onfavorite,
   }: {
     video: Video;
     selected: boolean;
+    saved?: boolean;
     onselect: () => void;
     onpreview: () => void;
     onfavorite: () => void;
@@ -36,8 +38,8 @@
   <p class="title" title={video.title}>{video.title}</p>
 
   <div class="actions">
-    <button class="heart" onclick={onfavorite} aria-label="Favorite">
-      <img src="/icons/icon_heart_white.png" alt="" />
+    <button class="heart" class:on={saved} onclick={onfavorite} aria-label="Favorite">
+      <img src={saved ? "/icons/icon_heart_filled_dark.png" : "/icons/icon_heart_white.png"} alt="" />
     </button>
     <button onclick={onpreview}>Preview</button>
     <button class="sel" onclick={onselect}>{selected ? "Selected" : "Select"}</button>
@@ -132,6 +134,9 @@
   .heart {
     display: grid;
     place-items: center;
+  }
+  .heart.on {
+    border-color: var(--accent);
   }
   .heart img {
     width: 16px;

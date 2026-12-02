@@ -288,7 +288,10 @@ class SegmentCache:
 class PreviewProxyServer:
     """A high-performance localhost media proxy with LRU caching and lookahead prefetching."""
 
-    def __init__(self):
+    def __init__(self, allow_origin: Optional[str] = None):
+        # Set by the desktop app so its WebView (another origin) may read the
+        # stream with hls.js; the Tk app plays through VLC and leaves it off.
+        self.allow_origin = allow_origin
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
@@ -323,6 +326,26 @@ class PreviewProxyServer:
 
             def do_HEAD(self):
                 owner._handle(self, send_body=False)
+
+            def do_OPTIONS(self):
+                if not owner.allow_origin:
+                    self.send_response(405)
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
+                self.send_response(204)
+                self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
+                self.send_header('Access-Control-Allow-Headers', 'Range')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+
+            def end_headers(self):
+                if owner.allow_origin:
+                    self.send_header('Access-Control-Allow-Origin', owner.allow_origin)
+                    self.send_header(
+                        'Access-Control-Expose-Headers',
+                        'Content-Length, Content-Range, Accept-Ranges')
+                super().end_headers()
 
             def log_message(self, fmt, *args):
                 return

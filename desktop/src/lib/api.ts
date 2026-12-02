@@ -55,6 +55,48 @@ export interface DownloadsSnapshot {
   default_dest: string;
 }
 
+export interface PreviewSource {
+  url: string;
+  title: string;
+  thumbnail: string;
+  duration: string;
+  site: string;
+  /** "hls" or "mp4" */
+  kind: string;
+  /** Original stream URL (shown in the info card). */
+  media_url: string;
+  /** Same stream through the local proxy; empty when not playable. */
+  stream: string;
+  error: string;
+  saved: boolean;
+}
+export interface RelatedVideo {
+  url: string;
+  title: string;
+  thumbnail: string;
+  duration: string;
+  site: string;
+}
+export interface PreviewDetails {
+  actor: string[];
+  actress: string[];
+  director: string[];
+  studio: string[];
+  tags: string[];
+  release_date: string;
+  code: string;
+  actress_photos: string[];
+  related: RelatedVideo[];
+}
+/** What the preview and saved-video routes need to know about a card. */
+export interface VideoRef {
+  url: string;
+  title?: string;
+  thumbnail?: string;
+  duration?: string;
+  site?: string;
+}
+
 let conn: { base: string; token: string } | null = null;
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -121,6 +163,16 @@ export const downloads = {
   clear: () => post("/downloads/clear"),
   setSpeed: (mbps: number) => post("/downloads/speed", { mbps }),
   openFolder: (dest: string) => post("/downloads/open-folder", { dest }),
+};
+
+export const preview = {
+  open: (v: VideoRef) => post<PreviewSource>("/preview/open", v),
+  details: (v: VideoRef) => post<PreviewDetails>("/preview/details", v),
+};
+
+export const saved = {
+  urls: () => get<{ urls: string[] }>("/saved").then((r) => r.urls),
+  toggle: (v: VideoRef) => post<{ saved: boolean }>("/saved/toggle", v).then((r) => r.saved),
 };
 
 export const api = {
