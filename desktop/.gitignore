@@ -12,3 +12,5 @@ vite.config.ts.timestamp-*
 # Sidecar Python venv
 /sidecar/.venv
 __pycache__
+/sidecar/dist
+/sidecar/build

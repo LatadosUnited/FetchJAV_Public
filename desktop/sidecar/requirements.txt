@@ -1,0 +1,5 @@
+# Python core of the desktop app (desktop/sidecar). Same downloader packages
+# as the Docker image, plus ffmpeg for the final MP4 remux, plus the builder.
+-r ../../requirements-docker.txt
+imageio-ffmpeg>=0.5.1
+pyinstaller>=6.10

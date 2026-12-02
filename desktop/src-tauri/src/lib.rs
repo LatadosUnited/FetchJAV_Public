@@ -21,7 +21,12 @@ pub fn run() {
         .manage(Arc::clone(&sidecar))
         .invoke_handler(tauri::generate_handler![api_status])
         .setup(|app| {
-            app.state::<Arc<Sidecar>>().start();
+            // Installed app: resources/core/fetchjav-core(.exe), see tauri.conf.json.
+            let bundled = app.path().resource_dir().ok().map(|dir| {
+                dir.join("core")
+                    .join(format!("fetchjav-core{}", std::env::consts::EXE_SUFFIX))
+            });
+            app.state::<Arc<Sidecar>>().start(bundled);
             Ok(())
         })
         .build(tauri::generate_context!())

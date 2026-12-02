@@ -26,7 +26,15 @@ from modern_ui.downloads import (
 )
 from video_identity import trusted_chinese_subtitle_evidence
 
-DEFAULT_DEST = 'download'
+def _default_dest():
+    """'download' next to the sources, as main.py; the installed app has no
+    sensible working folder, so it uses the user's Downloads\\FetchJAV."""
+    if getattr(sys, 'frozen', False):
+        return os.path.join(os.path.expanduser('~'), 'Downloads', 'FetchJAV')
+    return 'download'
+
+
+DEFAULT_DEST = _default_dest()
 MAX_VISIBLE_ROWS = 200
 MAX_CRAWL_PAGES = 50
 DONE_STATES = frozenset({'已下載', '未偵測到日語語音'})

@@ -57,7 +57,7 @@ Requirements: Rust, Node 20+, Python 3.10+, and WebView2 on Windows
 ```powershell
 cd desktop
 py -m venv sidecar\.venv
-sidecar\.venv\Scripts\python -m pip install -r ..\requirements-docker.txt
+sidecar\.venv\Scripts\python -m pip install -r sidecar\requirements.txt
 npm install
 npm run tauri dev
 ```
@@ -75,6 +75,26 @@ which is handy for UI work:
 `http://localhost:1420/?api=http://127.0.0.1:<port>&token=devtoken-1234567890`
 (window buttons do nothing there).
 
+## Building the installer
+
+```powershell
+cd desktop
+npm run tauri build
+```
+
+`beforeBuildCommand` first runs `npm run build:core`
+(`scripts/build-core.mjs`): PyInstaller turns the core into
+`sidecar/dist/fetchjav-core/` (one folder with `fetchjav-core.exe`, Python,
+curl_cffi and ffmpeg, about 140 MB). Tauri ships that folder as the `core/`
+resource, and `lib.rs` starts `core/fetchjav-core.exe` when it exists. The
+installer (`FetchJAV Desktop_<version>_x64-setup.exe`, about 47 MB) lands in
+`src-tauri/target/release/bundle/nsis/`. It installs for the current user only
+(no admin prompt) into `%LOCALAPPDATA%\FetchJAV Desktop`, apart from the old
+app's `%LOCALAPPDATA%\FetchJAV` data folder, and the program is `FetchJAV.exe`.
+
+The installed app saves downloads to `%USERPROFILE%\Downloads\FetchJAV` by
+default (running from source keeps the old `download` folder).
+
 ## Look and feel
 
 The UI copies the customtkinter app (`gui_modern.py`, `modern_ui/`): the dark
@@ -84,9 +104,9 @@ palette from `ui_theme.py` is in `src/lib/theme.css`, and the icons in
 
 ## Not done yet
 
-- Packaged builds: ship the core as a PyInstaller binary through Tauri's
-  `bundle.externalBin`. Today the script path is fixed at compile time to this source tree.
-- Content Security Policy (`app.security.csp` is still `null`).
+- Code signing: the installer and executables are unsigned, so Windows
+  SmartScreen warns on first run.
+- Linux/macOS packages: the config only builds the Windows NSIS installer.
 - Subtitles: the sidecar runs downloads with subtitles off (its venv has no
   speech or translation models), whatever the saved subtitle setting is.
 - Settings screen; the compass ("search all sites") only shows a "coming soon"

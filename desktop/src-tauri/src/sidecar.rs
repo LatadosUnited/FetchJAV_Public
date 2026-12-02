@@ -48,22 +48,35 @@ impl Sidecar {
         *self.status.lock().unwrap() = status;
     }
 
-    /// Spawns the Python process; returns at once, readiness arrives later.
-    pub fn start(self: &Arc<Self>) {
+    /// Spawns the Python core; returns at once, readiness arrives later.
+    /// `bundled` is the installed app's `fetchjav-core.exe` (PyInstaller);
+    /// without it the core runs from the source tree.
+    pub fn start(self: &Arc<Self>, bundled: Option<PathBuf>) {
         let token = match new_token() {
             Ok(t) => t,
             Err(e) => return self.set_status(Status::Failed { message: e }),
         };
-        let script = sidecar_dir().join("fetchjav_api.py");
-        let python = python_executable();
 
-        let mut cmd = Command::new(&python);
-        cmd.arg("-u")
-            .arg(&script)
-            // Same working folder as running main.py from source, so the
-            // default "download" folder is the one the old app uses.
-            .current_dir(repo_root())
-            .env("FETCHJAV_API_TOKEN", &token)
+        let (mut cmd, program) = match bundled.filter(|p| p.is_file()) {
+            Some(exe) => {
+                let mut cmd = Command::new(&exe);
+                if let Some(dir) = exe.parent() {
+                    cmd.current_dir(dir);
+                }
+                (cmd, exe)
+            }
+            None => {
+                let python = python_executable();
+                let mut cmd = Command::new(&python);
+                cmd.arg("-u")
+                    .arg(sidecar_dir().join("fetchjav_api.py"))
+                    // Same working folder as running main.py from source, so
+                    // the default "download" folder is the one the old app uses.
+                    .current_dir(repo_root());
+                (cmd, python)
+            }
+        };
+        cmd.env("FETCHJAV_API_TOKEN", &token)
             .env("PYTHONIOENCODING", "utf-8")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -79,7 +92,7 @@ impl Sidecar {
             Ok(c) => c,
             Err(e) => {
                 return self.set_status(Status::Failed {
-                    message: format!("could not start {}: {e}", python.display()),
+                    message: format!("could not start {}: {e}", program.display()),
                 });
             }
         };
@@ -163,8 +176,8 @@ fn new_token() -> Result<String, String> {
     Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// `desktop/sidecar`, next to this crate. Phase 1 runs from the source tree;
-/// a packaged build will ship the core as a PyInstaller sidecar instead.
+/// `desktop/sidecar`, next to this crate: the core's sources, used when the
+/// app runs without a bundled `fetchjav-core.exe` (development).
 fn sidecar_dir() -> PathBuf {
     // parent() instead of "..": Python's venv check rejects paths with "..".
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
