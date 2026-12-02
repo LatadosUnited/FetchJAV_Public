@@ -468,6 +468,11 @@ class DownloadManager:
         threading.Thread(
             target=self._run_download, args=(task,), daemon=True).start()
 
+    def is_inflight(self, url: str) -> bool:
+        """Whether a download or subtitle task for `url` is running or waiting to run."""
+        with self._lock:
+            return self._url_inflight_locked(url)
+
     def _url_inflight_locked(self, url: str) -> bool:
         return (
             url in self._active

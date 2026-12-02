@@ -4,18 +4,12 @@ Mixed into gui_modern.ModernApp; methods rely on attributes ModernApp sets up
 (self._dlmgr, self._dest_var, self._dl_scroll, ...).
 """
 
-import re
 import threading
 import tkinter as tk
 
 import customtkinter as ctk
 
-import config
 import M3U8Sites
-from M3U8Sites.M3U8Crawler import MirrorsBlockedError
-from M3U8Sites.SiteJableTV import JableTVBrowser
-from M3U8Sites.SiteMissAV import MissAVBrowser
-from M3U8Sites.SiteSupJav import SupJavBrowser
 from locales import T, state_label, ui_font
 from ui_theme import (
     ACCENT, ACCENT_DIM, BG_BADGE, BG_CARD, BG_CARD_HOVER, BG_DARK, BG_INPUT,
@@ -23,9 +17,8 @@ from ui_theme import (
     ERROR_C, ERROR_DIM, SUCCESS, SUCCESS_DIM, TEXT_DIM, TEXT_PRI, TEXT_SEC,
     WARNING, WARNING_DIM, WHITE,
 )
-from video_identity import trusted_chinese_subtitle_evidence
-
-from modern_ui.downloads import CSV_PATH, DownloadItem, ERR_BLOCKED, _visible_window
+from modern_ui import download_queue as dq
+from modern_ui.downloads import CSV_PATH, DownloadItem, _visible_window
 
 MAX_VISIBLE_ROWS = 200
 ROW_BUILD_BUDGET = 40
@@ -183,168 +176,74 @@ class DownloadsTabMixin:
 
     # ── Download actions ─────────────────────────────────────────────
     def _add_selected_to_queue(self):
-        dest = self._dest_var.get() or 'download'
-        for url in list(self._selected_urls):
-            if M3U8Sites.VaildateUrl(url):
-                self._dlmgr.add_item(
-                    url, state='等待中', dest=dest,
-                    source_subtitle_evidence=(
-                        self._selected_source_subtitle_evidence.get(
-                            url, ())))
-        n = len(self._selected_urls)
+        self._queue_selected(start=False)
+        print(f'已加入 {len(self._selected_urls)} 部到清單')
         self._clear_selection_in_place()
-        print(f'已加入 {n} 部到清單')
 
     def _download_selected(self):
-        dest = self._dest_var.get() or 'download'
-        for url in list(self._selected_urls):
-            if M3U8Sites.VaildateUrl(url):
-                self._dlmgr.add_item(
-                    url, state='等待中', dest=dest,
-                    source_subtitle_evidence=(
-                        self._selected_source_subtitle_evidence.get(
-                            url, ())))
-                self._dlmgr.enqueue(url, dest)
-        n = len(self._selected_urls)
+        self._queue_selected(start=True)
+        print(f'{len(self._selected_urls)} 部開始下載')
         self._clear_selection_in_place()
-        print(f'{n} 部開始下載')
 
-    def _download_url(self):
+    def _queue_selected(self, start: bool):
+        dq.add_videos(
+            self._dlmgr, list(self._selected_urls), self._dest_var.get() or 'download',
+            start, evidence=self._selected_source_subtitle_evidence)
+
+    def _submit_dl_url(self) -> str:
+        """Queue the URL box's video, or start crawling its listing.
+
+        Returns 'queued', 'crawling', 'unsupported' or '' (empty box).
+        """
         url = self._dl_url_var.get().strip()
         if not url:
-            return
-        # Direct video URL
+            return ''
+        dest = self._dest_var.get() or 'download'
         if M3U8Sites.VaildateUrl(url):
-            dest = self._dest_var.get() or 'download'
-            self._dlmgr.add_item(url, state='等待中', dest=dest)
-            self._dlmgr.enqueue(url, dest)
+            dq.add_videos(self._dlmgr, [url], dest, start=True)
             self._dl_url_var.set('')
-            return
-        # Listing / actress / category URL — crawl all videos
+            return 'queued'
         if self._is_listing_url(url):
             self._dl_url_var.set('')
             self._status_lbl.configure(text=T('crawling_url'))
-            dest = self._dest_var.get() or 'download'
             threading.Thread(target=self._crawl_listing, args=(url, dest),
                              daemon=True).start()
-            return
-        self._status_lbl.configure(text=T('url_not_supported'))
-        print(T('url_not_supported') + f': {url}')
+            return 'crawling'
+        return 'unsupported'
+
+    def _download_url(self):
+        if self._submit_dl_url() == 'unsupported':
+            self._status_lbl.configure(text=T('url_not_supported'))
+            print(T('url_not_supported') + f': {self._dl_url_var.get().strip()}')
 
     def _is_listing_url(self, url: str) -> bool:
         """Check if URL is a JableTV, MissAV, or SupJav listing/category/actress page."""
-        if re.match(r'https://(?:www\.)?supjav\.com/(?:(?:zh|ja)/)?\d+\.html$', url):
-            return False
-        return (bool(re.match(r'https://(?:www\.)?(?:jable\.tv|fs1\.app)/', url)) or
-                bool(re.match(r'https://(?:www\.)?(?:missav\.(?:ai|ws|live)|missav123\.com)/', url)) or
-                bool(re.match(r'https://(?:www\.)?supjav\.com/', url)))
+        return dq.is_listing_url(url)
 
     def _crawl_listing(self, url: str, dest: str):
         """Crawl a listing URL across all pages; add every video to the queue."""
         gen = self._build_gen
-        seen: set[str] = set()
-        is_jable = bool(re.match(r'https://(?:www\.)?(?:jable\.tv|fs1\.app)/', url))
-        is_supjav = bool(re.match(r'https://(?:www\.)?supjav\.com/', url))
-        max_pages = 50
 
-        for page in range(1, max_pages + 1):
-            if self._is_closing:
-                return
-            try:
-                if is_jable:
-                    if page == 1:
-                        page_url = url
-                    elif '?' in url:
-                        page_url = f'{url}&from={page}'
-                    else:
-                        page_url = f'{url.rstrip("/")}/?from={page}'
-                    videos = JableTVBrowser.fetch_page(page_url)
-                elif is_supjav:
-                    page_url = SupJavBrowser.page_url(url, page)
-                    videos = SupJavBrowser.fetch_page(page_url)
-                else:
-                    page_url = MissAVBrowser.page_url(url, page)
-                    videos = MissAVBrowser.fetch_page(page_url)
-            except MirrorsBlockedError as e:
-                print(f'[crawl] page {page} blocked: {e}')
-                self._ui(lambda: self._status_lbl.configure(text=T('mirrors_blocked')),
-                         gen=gen)
-                return
-            except Exception as e:
-                print(f'[crawl] page {page} error: {e}')
-                break
-
-            if not videos:
-                if page == 1:
-                    print(f'[crawl] No videos found on first page: {url}')
-                break
-
-            new_count = 0
-            for v in videos:
-                video_url = v.get('url', '')
-                if video_url and video_url not in seen and M3U8Sites.VaildateUrl(video_url):
-                    seen.add(video_url)
-                    new_count += 1
-                    name = v.get('title', '')
-                    candidate = dict(v)
-                    candidate['_site'] = (
-                        'JableTV' if is_jable
-                        else 'SupJav' if is_supjav
-                        else 'MissAV')
-                    candidate['_source_listing_url'] = url
-                    self._dlmgr.add_item(
-                        video_url, name=name, state='等待中', dest=dest,
-                        source_subtitle_evidence=(
-                            trusted_chinese_subtitle_evidence(candidate)))
-                    self._dlmgr.enqueue(video_url, dest)
-
-            if new_count == 0:
-                break  # No new videos on this page, stop
-
-            self._ui(lambda n=len(seen): self._status_lbl.configure(
+        def progress(n):
+            self._ui(lambda: self._status_lbl.configure(
                 text=T('crawling_url') + f' ({n})'), gen=gen)
 
-        n = len(seen)
-        self._ui(lambda: self._status_lbl.configure(
-            text=T('crawl_added', n=n)), gen=gen)
+        n, blocked = dq.crawl_listing(
+            self._dlmgr, url, dest, should_stop=lambda: self._is_closing,
+            on_progress=progress)
+        text = T('mirrors_blocked') if blocked else T('crawl_added', n=n)
+        self._ui(lambda: self._status_lbl.configure(text=text), gen=gen)
 
     def _download_all(self):
         # If the URL field has a listing URL, crawl it first
-        url = self._dl_url_var.get().strip()
-        if url:
-            if M3U8Sites.VaildateUrl(url):
-                dest = self._dest_var.get() or 'download'
-                self._dlmgr.add_item(url, state='等待中', dest=dest)
-                self._dlmgr.enqueue(url, dest)
-                self._dl_url_var.set('')
-            elif self._is_listing_url(url):
-                self._dl_url_var.set('')
-                self._status_lbl.configure(text=T('crawling_url'))
-                dest = self._dest_var.get() or 'download'
-                threading.Thread(target=self._crawl_listing, args=(url, dest),
-                                 daemon=True).start()
-                return
-        dest = self._dest_var.get() or 'download'
-        count = 0
-        for item in self._dlmgr.get_items():
-            # Skip items that are already active or completed; queued ('等待中')
-            # items still need enqueue() to (re)start them.
-            if item.state in (
-                    '已下載', '未偵測到日語語音', '下載中', '準備中'):
-                continue
-            self._dlmgr.enqueue(item.url, item.dest or dest)
-            count += 1
+        if self._submit_dl_url() == 'crawling':
+            return
+        count = dq.start_all(self._dlmgr, self._dest_var.get() or 'download')
         if count:
             print(f'已加入 {count} 個下載任務')
 
     def _retry_download(self, url: str):
-        item = next((i for i in self._dlmgr.get_items() if i.url == url), None)
-        if item is None:
-            return
-        item.progress = 0
-        item.speed = ''
-        item.error = ''
-        self._dlmgr.enqueue(url, item.dest or self._dest_var.get() or 'download')
+        dq.retry(self._dlmgr, url, self._dest_var.get() or 'download')
 
     def _cancel_all(self):
         self._dlmgr.cancel_all()
@@ -352,7 +251,7 @@ class DownloadsTabMixin:
     def _clear_queue(self):
         self._dlmgr.clear_all()
         self._dl_gen += 1
-        self._last_download_save_sig = None
+        self._queue_autosave.reset()
         self._save_csv_async()
         self._refresh_downloads(schedule=False)
 
@@ -550,9 +449,7 @@ class DownloadsTabMixin:
                 parts.append(T(
                     'subtitle_queue_status',
                     active=subtitle_active, pending=subtitle_pending))
-            done = sum(
-                1 for i in items
-                if i.state in {'已下載', '未偵測到日語語音'})
+            done = dq.done_count(items)
             if done:
                 parts.append(f'{state_label("已下載")} {done}')
             self._status_lbl.configure(text='  |  '.join(parts) if parts else T('status_ready'))
@@ -569,22 +466,13 @@ class DownloadsTabMixin:
                     pass
 
     def _autosave_downloads(self, items: list[DownloadItem]):
+        """Every 10th refresh (about 10 s): save the queue if it changed."""
         self._download_autosave_ticks += 1
-        if self._download_autosave_ticks < 10:
+        if self._download_autosave_ticks < dq.AUTOSAVE_EVERY_S:
             return
         self._download_autosave_ticks = 0
-        sig = tuple((
-            i.url, i.name, i.state, i.progress, i.dest,
-            i.source_subtitle_evidence,
-        ) for i in items)
-        if sig == self._last_download_save_sig:
-            return
         try:
-            self._save_csv_async()
-            self._last_download_save_sig = sig
-            for i in items:
-                if i.state in ('已下載', '未偵測到日語語音'):
-                    config.add_download_history({'url': i.url, 'name': i.name, 'state': i.state, 'dest': i.dest})
+            self._queue_autosave.check(items)
         except Exception:
             pass
 
@@ -703,8 +591,7 @@ class DownloadsTabMixin:
         detail = item.url
         detail_color = TEXT_DIM
         if item.error and item.state in ('未完成', '封鎖/解析失敗', '已下載'):
-            err_text = T('blocked_vpn_hint') if item.error == ERR_BLOCKED else item.error
-            err = err_text.replace('\n', ' ').strip()
+            err = dq.error_text(item)
             if len(err) > 110:
                 err = err[:107] + '...'
             detail = err
@@ -722,8 +609,7 @@ class DownloadsTabMixin:
                 return
             w['last_detail'] = detail
 
-        retryable = (item.state in ('未完成', '封鎖/解析失敗', '已取消')
-                     or (item.state == '已下載' and bool(item.error)))
+        retryable = dq.is_retryable(item)
         if retryable and not w['retry_visible']:
             w['retry_btn'].pack(side='right', padx=(0, 6))
             w['retry_visible'] = True
@@ -735,9 +621,7 @@ class DownloadsTabMixin:
             w['retry_visible'] = False
 
         # Progress bar: show only while downloading
-        is_downloading = (item.state in {
-            '下載中', '字幕準備中', '字幕辨識中', '字幕翻譯中'
-        } and item.progress > 0)
+        is_downloading = item.state in dq.PROGRESS_STATES and item.progress > 0
         if is_downloading:
             if not w['pb_visible']:
                 w['pb'].pack(side='left', padx=(0, 4))

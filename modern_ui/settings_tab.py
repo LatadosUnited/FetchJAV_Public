@@ -1844,7 +1844,7 @@ class SettingsTabMixin:
             return
         self._dlmgr.clear_all()
         self._dl_gen += 1
-        self._last_download_save_sig = None
+        self._queue_autosave.reset()
         try:
             self._dlmgr.save_csv(CSV_PATH)
             if getattr(self, '_status_lbl', None) is not None:

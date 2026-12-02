@@ -131,6 +131,7 @@ from modern_ui.downloads import (
     _visible_window, _select_persist,
     DownloadItem, _DownloadTask, DownloadManager,
 )
+from modern_ui.download_queue import QueueAutosave, shutdown as download_queue_shutdown
 from modern_ui.images import (
     _THUMB_SIZE,
     _create_height_fitted_hd_ctk_image, _make_circular_avatar,
@@ -288,7 +289,7 @@ class ModernApp(
         self._dur_executor = concurrent.futures.ThreadPoolExecutor(max_workers=6)
         self._speed_mbps = 0.0
         self._download_autosave_ticks = 0
-        self._last_download_save_sig = None
+        self._queue_autosave = QueueAutosave(self._save_csv_async)
         self._update_info = None
         self._update_checking = False
         self._update_installing = False
@@ -2592,18 +2593,7 @@ class ModernApp(
                 self._dur_executor.shutdown(wait=False, cancel_futures=True)
         except Exception:
             pass
-        try:
-            self._dlmgr.mark_inflight_for_resume()
-        except Exception:
-            pass
-        try:
-            self._dlmgr.save_csv(CSV_PATH)
-        except Exception:
-            pass
-        try:
-            self._dlmgr.cancel_all(cleanup=False)
-        except Exception:
-            pass
+        download_queue_shutdown(self._dlmgr)
         self._stop_tray()
         try:
             self.destroy()

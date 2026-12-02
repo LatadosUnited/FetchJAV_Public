@@ -17,6 +17,8 @@ JableTV/                                   (outer wrapper repo)
     │   ├── player.py                      PlayerMixin: VLC preview player, fullscreen, CC/subtitle menu
     │   ├── preview.py                     PreviewMixin: preview page, metadata chips, series/related videos
     │   ├── downloads.py                   DownloadItem / DownloadManager queue logic (no Tk)
+    │   ├── download_queue.py              no Tk: add/start/retry, listing crawl, autosave, shutdown — shared
+    │   │                                  with the desktop sidecar (same queue file: run one app at a time)
     │   ├── images.py                      thumbnail + portrait fetching, CTkImage/avatar helpers
     │   ├── widgets.py                     SiteSelectorBar, ToolTip
     │   ├── sites.py                       SITES registry, sidebar nav data, fetch_page_data
