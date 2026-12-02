@@ -197,9 +197,21 @@ def create_server(api_key, *, model=DEFAULT_MODEL,
             with opener.open(request, timeout=timeout) as response:
                 return response.read()
         except urllib.error.HTTPError as exc:
-            exc.close()
+            status = exc.code
+            try:
+                detail = json.loads(exc.read(4096))['error']['message']
+                detail = str(detail)[:300]
+            except Exception:
+                detail = ''
+            finally:
+                exc.close()
+            if status == 422 and detail:
+                # The speech worker could not use the audio. A 4xx (unlike
+                # a 502, which Cloudflare replaces with its own page) keeps
+                # the reason readable in the app.
+                raise ApiError(422, detail) from None
             raise ApiError(
-                502, f'The model returned HTTP {exc.code}') from None
+                502, f'The model returned HTTP {status}') from None
         except TimeoutError:
             raise ApiError(504, 'The model took too long') from None
         except OSError as exc:

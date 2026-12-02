@@ -195,8 +195,32 @@ def test_gateway_rejects_a_malformed_worker_reply():
             {'start': 2, 'end': 1, 'text': 'x'}]})
     with pytest.raises(api.ApiError):
         api.validate_asr_response({'segments': []})
-    with _colab(lambda _path: (_ for _ in ()).throw(RuntimeError())) as url:
-        assert _post(url).status_code == 502  # worker answered 422
+    def fail(_path):
+        raise RuntimeError('CUDA out of memory\nmore detail')
+
+    with _colab(fail) as url:
+        response = _post(url)
+    # The worker's 422 stays a 422 (Cloudflare hides 502 bodies) and says why.
+    assert response.status_code == 422
+    assert response.json()['error']['message'] == (
+        'Audio not recognized (RuntimeError: CUDA out of memory)')
+
+
+def test_engine_reports_why_colab_could_not_recognize(monkeypatch, tmp_path):
+    if not locate_ffmpeg():
+        pytest.skip('ffmpeg is not available')
+
+    def fail(_path):
+        raise RuntimeError('CUDA out of memory')
+
+    wav = tmp_path / 'audio.wav'
+    _wav(wav, 1)
+    with _colab(fail) as url:
+        _use_colab_profile(monkeypatch, url)
+        with pytest.raises(se.SubtitleError, match='CUDA out of memory'):
+            se._run_remote_recognition(
+                str(wav), str(tmp_path / 'japanese'), str(tmp_path / 'log'),
+                None)
 
 
 def test_colab_profile_needs_no_local_download(monkeypatch):

@@ -14,8 +14,10 @@ Environment:
 
 import json
 import os
+import sys
 import tempfile
 import threading
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MAX_AUDIO_BYTES = 32 * 1024 * 1024
@@ -75,9 +77,14 @@ def create_server(transcribe, *, model_name, port=8002):
                     handle.write(audio)
                 with lock:
                     segments, duration = transcribe(path)
-            except Exception:
-                return self._send(
-                    422, {'error': {'message': 'Audio not recognized'}})
+            except Exception as exc:
+                # The cause (bad audio, GPU out of memory, missing CUDA
+                # library) goes to asr.log and, briefly, to the app.
+                traceback.print_exc(file=sys.stderr)
+                sys.stderr.flush()
+                reason = f'{type(exc).__name__}: {exc}'.splitlines()[0][:200]
+                return self._send(422, {'error': {
+                    'message': f'Audio not recognized ({reason})'}})
             finally:
                 os.remove(path)
             self._send(200, {'model': model_name,

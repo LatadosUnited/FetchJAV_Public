@@ -140,8 +140,10 @@ subprocess.run(["pip", "install", "-q", "uv"], check=True)
 subprocess.run(["uv", "venv", VENV, "--python", "3.12", "--seed",
                 "--managed-python", "--clear"], check=True)
 package = f"vllm=={VLLM_VERSION}" if VLLM_VERSION else "vllm"
+# ninja: vLLM compiles some kernels when it starts (on a T4, while measuring
+# the free GPU memory) and fails without it.
 subprocess.run(["uv", "pip", "install", "--python", f"{VENV}/bin/python",
-                package, "--torch-backend=auto"], check=True)
+                package, "ninja", "--torch-backend=auto"], check=True)
 # Versões antigas podem não ter este comando.
 subprocess.run([f"{VENV}/bin/vllm", "download-kernels"], check=not VLLM_VERSION)
 
@@ -167,8 +169,17 @@ def stop(name):
             process.wait()
 
 def log_tail(path, lines=40):
+    """The end of a log, plus its first error lines: a crash's root cause is
+    usually far above the final traceback."""
     with open(path, errors="replace") as handle:
-        return "".join(handle.readlines()[-lines:])
+        text = handle.readlines()
+    errors = [line for line in text[:-lines]
+              if "Error" in line and "Traceback" not in line][:15]
+    head = ("Primeiros erros:\\n" + "".join(errors) + "\\n...\\n") if errors else ""
+    return head + "".join(text[-lines:])
+
+# Programs the vLLM environment needs (ninja) must be on the PATH it sees.
+VLLM_ENV = dict(os.environ, PATH=f"{VENV}/bin:" + os.environ.get("PATH", ""))
 
 for name in ("tunnel_process", "api_process", "asr_process", "model_process"):
     stop(name)
@@ -181,10 +192,13 @@ with open("/content/vllm.log", "w") as log:
         "--port", "8000",
         "--dtype", DTYPE,
         "--max-model-len", "8192",
+        # qwen_api.py sends at most 4 requests at once. vLLM's default (256)
+        # does not fit Qwen3.5's Mamba cache on a T4 and slows the start.
+        "--max-num-seqs", "8",
         # Leave room for the speech recognition model.
         "--gpu-memory-utilization", "0.75" if RECONHECIMENTO else "0.85",
         *EXTRA_ARGS,
-    ], stdout=log, stderr=subprocess.STDOUT)
+    ], stdout=log, stderr=subprocess.STDOUT, env=VLLM_ENV)
 
 deadline = time.time() + 20 * 60
 while True:
@@ -206,7 +220,9 @@ print(f"{MODEL_NAME} pronto.")
 if RECONHECIMENTO:
     import importlib.util
     if importlib.util.find_spec("faster_whisper") is None:
-        subprocess.run(["pip", "install", "-q", "faster-whisper"], check=True)
+        # This kernel's own pip: a bare "pip" may be another environment's.
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q",
+                        "faster-whisper"], check=True)
     with open("/content/asr.log", "w") as log:
         asr_process = subprocess.Popen(
             [sys.executable, "/content/asr_server.py"],

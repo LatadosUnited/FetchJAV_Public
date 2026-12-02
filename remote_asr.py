@@ -39,6 +39,7 @@ def post_audio_chunk(
     headers = {'Content-Type': 'audio/flac'}
     if key:
         headers['Authorization'] = 'Bearer ' + key
+    status = 0
     for attempt in range(ATTEMPTS):
         _check(cancel_check)
         try:
@@ -62,6 +63,10 @@ def post_audio_chunk(
         if status == 404:
             raise RemoteAsrError(
                 'Speech recognition is off in the Colab notebook')
+        if status == 422:
+            raise RemoteAsrError(
+                'Colab could not recognize the audio: '
+                + _error_message(response))
         if status and status not in RETRYABLE:
             raise RemoteAsrError(
                 f'Colab speech recognition failed (HTTP {status})')
@@ -70,7 +75,19 @@ def post_audio_chunk(
             while time.monotonic() < deadline:
                 _check(cancel_check)
                 time.sleep(0.2)
+    if status:
+        raise RemoteAsrError(
+            f'Colab speech recognition kept failing (HTTP {status})')
     raise RemoteAsrError('Colab speech recognition did not respond')
+
+
+def _error_message(response) -> str:
+    """The gateway's short reason, never the request or the key."""
+    try:
+        message = json.loads(response.content[:4096])['error']['message']
+        return ' '.join(str(message).split())[:300] or 'unknown reason'
+    except Exception:
+        return 'unknown reason'
 
 
 def _check(cancel_check):
