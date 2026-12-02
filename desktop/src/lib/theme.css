@@ -1,0 +1,71 @@
+/* Dark palette from ui_theme.py (the second value of each light/dark pair). */
+:root {
+  --accent: #ff4d6d;
+  --accent-hover: #e63956;
+  --accent-dim: #33161c;
+  --success: #4fba78;
+
+  --bg: #0d0d11;
+  --bg-card: #16161b;
+  --bg-card-hover: #22222a;
+  --bg-input: #1a1a20;
+  --bg-header: #111115;
+  --bg-sidebar: #0e0e12;
+
+  --text: #f5f2ef;
+  --text-2: #b7b0ab;
+  --text-dim: #817a77;
+
+  --border: #25252c;
+  --border-hover: #3a3944;
+  --border-card: #22222a;
+
+  --card-radius: 10px;
+  --control-radius: 8px;
+
+  /* locales.FONTS['en'] */
+  --font: "Microsoft JhengHei", "Segoe UI", system-ui, sans-serif;
+  --mono: Consolas, "Cascadia Mono", monospace;
+
+  color-scheme: dark;
+  font-family: var(--font);
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* Thin auto-hiding scrollbars, like the patched CTkScrollableFrame. */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-hover);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}

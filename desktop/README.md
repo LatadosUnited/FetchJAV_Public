@@ -1,0 +1,68 @@
+# FetchJAV desktop (Rust + Tauri)
+
+Phase 1 of the move from customtkinter to Rust/Tauri: a new UI (Svelte + TypeScript)
+in a Tauri shell, talking to the existing Python core over a local HTTP API.
+
+```
+desktop/
+├── src/                 Svelte UI (src/lib/api.ts = client for the Python core)
+├── src-tauri/           Rust shell; src/sidecar.rs starts and stops the Python core
+└── sidecar/
+    └── fetchjav_api.py  Local API over the repo's site adapters (modern_ui/sites.py)
+```
+
+## How it works
+
+1. On startup, `sidecar.rs` makes a random token and runs
+   `python -u sidecar/fetchjav_api.py` with `FETCHJAV_API_TOKEN` set.
+2. The Python server binds to `127.0.0.1` on a free port and prints
+   `FETCHJAV_API_READY port=<n>`.
+3. The UI calls the `api_status` command until it is `ready`, then calls the API
+   with the `X-FetchJAV-Token` header (`?token=` for `/thumb`, used by `<img>`).
+4. Python exits when its stdin closes; Rust also kills it when the app exits.
+
+API: `/health`, `/sites`, `/categories?site=`, `/page?site=&base=&page=`,
+`/search?site=&q=&page=`, `/thumb?url=`.
+
+## Running (development)
+
+Requirements: Rust, Node 20+, Python 3.10+, and WebView2 on Windows
+(`webkit2gtk-4.1` on Linux).
+
+```powershell
+cd desktop
+py -m venv sidecar\.venv
+sidecar\.venv\Scripts\python -m pip install -r ..\requirements-docker.txt
+npm install
+npm run tauri dev
+```
+
+Python lookup order: `FETCHJAV_PYTHON`, then `sidecar/.venv`, then `python` on PATH.
+
+To test the API alone:
+
+```powershell
+sidecar\.venv\Scripts\python sidecar\fetchjav_api.py --token devtoken-1234567890 --no-stdin-watch
+```
+
+With that running (and `npm run dev`), the UI also works in a normal browser,
+which is handy for UI work:
+`http://localhost:1420/?api=http://127.0.0.1:<port>&token=devtoken-1234567890`
+(window buttons do nothing there).
+
+## Look and feel
+
+The UI copies the customtkinter app (`gui_modern.py`, `modern_ui/`): the dark
+palette from `ui_theme.py` is in `src/lib/theme.css`, and the icons in
+`static/icons/` are copies of the ones in `img/`. The window is frameless and
+`src/lib/TitleBar.svelte` draws the title bar, as the old app does.
+
+## Not done yet
+
+- Packaged builds: ship the core as a PyInstaller binary through Tauri's
+  `bundle.externalBin`. Today the script path is fixed at compile time to this source tree.
+- Content Security Policy (`app.security.csp` is still `null`).
+- Downloads, preview player, settings and subtitles screens. The heart, compass,
+  "Add to Queue" and "Download Selected" buttons only show a "coming soon" notice;
+  "Preview" opens the page in the system browser.
+- Light theme and UI languages other than English.

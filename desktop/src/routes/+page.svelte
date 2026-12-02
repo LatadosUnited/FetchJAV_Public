@@ -1,0 +1,616 @@
+<script lang="ts">
+  import "$lib/theme.css";
+  import { onMount } from "svelte";
+  import { openUrl } from "@tauri-apps/plugin-opener";
+  import { api, connect, type Category, type SidebarGroup, type Site, type Video } from "$lib/api";
+  import TitleBar, { type Tab } from "$lib/TitleBar.svelte";
+  import VideoCard from "$lib/VideoCard.svelte";
+
+  let boot = $state<"connecting" | "ready" | "failed">("connecting");
+  let bootError = $state("");
+  let tab = $state<Tab>("browse");
+
+  let sites = $state<Site[]>([]);
+  let site = $state("");
+  let categories = $state<Category[]>([]);
+  let sidebarTitle = $state("Tags");
+  let groups = $state<SidebarGroup[]>([]);
+  let expanded = $state<Record<string, boolean>>({});
+
+  let base = $state(""); // category, tag or search URL being listed
+  let query = $state("");
+  let page = $state(1);
+  let jumpTo = $state("");
+  let videos = $state<Video[]>([]);
+  let selected = $state<Set<string>>(new Set());
+  let loading = $state(false);
+  let error = $state("");
+  let toast = $state("");
+
+  let width = $state(1280);
+  // ui_theme.browse_columns_for_width
+  const columns = $derived(width >= 1500 ? 4 : width >= 980 ? 3 : width >= 480 ? 2 : 1);
+  const currentSite = $derived(sites.find((s) => s.key === site));
+  const categoryValue = $derived(categories.some((c) => c.url === base) ? base : "");
+
+  // Answers to requests that a newer click has superseded are dropped.
+  let generation = 0;
+
+  onMount(async () => {
+    try {
+      await connect();
+      sites = await api.sites();
+      boot = "ready";
+      if (sites.length) selectSite(sites[0].key);
+    } catch (e) {
+      bootError = String(e instanceof Error ? e.message : e);
+      boot = "failed";
+    }
+  });
+
+  async function run<T>(task: () => Promise<T>, apply: (v: T) => void) {
+    const gen = ++generation;
+    loading = true;
+    error = "";
+    try {
+      const v = await task();
+      if (gen === generation) apply(v);
+    } catch (e) {
+      if (gen === generation) error = String(e instanceof Error ? e.message : e);
+    } finally {
+      if (gen === generation) loading = false;
+    }
+  }
+
+  function selectSite(key: string) {
+    site = key;
+    categories = [];
+    groups = [];
+    expanded = {};
+    videos = [];
+    selected = new Set();
+    query = "";
+    run(
+      () => api.categories(key),
+      (cats) => {
+        categories = cats;
+        if (cats.length) openListing(cats[0].url);
+      },
+    );
+    api
+      .sidebar(key)
+      .then((r) => {
+        if (site !== key) return;
+        sidebarTitle = r.title;
+        groups = r.groups;
+      })
+      .catch(() => {});
+  }
+
+  function openListing(url: string) {
+    base = url;
+    page = 1;
+    loadPage();
+  }
+
+  function loadPage() {
+    const [s, b, p] = [site, base, page];
+    run(() => api.page(s, b, p), showVideos);
+  }
+
+  function showVideos(v: Video[]) {
+    videos = v;
+    document.querySelector(".grid")?.scrollTo({ top: 0 });
+  }
+
+  function search(e?: Event) {
+    e?.preventDefault();
+    const q = query.trim();
+    if (!q) return;
+    page = 1;
+    const s = site;
+    run(
+      () => api.search(s, q, 1),
+      (r) => {
+        base = r.base;
+        showVideos(r.videos);
+      },
+    );
+  }
+
+  function goto(p: number) {
+    if (p < 1 || loading || !base) return;
+    page = p;
+    loadPage();
+  }
+
+  function jump(e: Event) {
+    e.preventDefault();
+    const n = parseInt(jumpTo, 10);
+    if (n >= 1) goto(n);
+    jumpTo = "";
+  }
+
+  function toggleSelect(url: string) {
+    const next = new Set(selected);
+    if (!next.delete(url)) next.add(url);
+    selected = next;
+  }
+
+  function selectMenu(value: string) {
+    if (value === "all") selected = new Set(videos.map((v) => v.url));
+    if (value === "none") selected = new Set();
+  }
+
+  let toastTimer: ReturnType<typeof setTimeout>;
+  function notYet(what: string) {
+    toast = `${what}: em breve no app novo`;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toast = ""), 2200);
+  }
+</script>
+
+<svelte:window bind:innerWidth={width} />
+
+<div class="shell">
+  <TitleBar bind:tab onhome={() => (tab = "browse")} onrefresh={() => base && loadPage()} />
+
+  {#if boot === "connecting"}
+    <div class="center"><div class="spinner"></div><p>Starting the Python core…</p></div>
+  {:else if boot === "failed"}
+    <div class="center">
+      <h2>Could not start the Python core</h2>
+      <pre>{bootError}</pre>
+    </div>
+  {:else if tab !== "browse"}
+    <div class="center muted">
+      <p>{tab === "download" ? "Download" : "Settings"}: em breve no app novo.</p>
+    </div>
+  {:else}
+    <div class="toolbar">
+      <div class="sites">
+        {#each sites as s (s.key)}
+          <button class:active={s.key === site} onclick={() => s.key !== site && selectSite(s.key)}>
+            {s.key}
+          </button>
+        {/each}
+      </div>
+
+      <div class="dropdown category">
+        <select value={categoryValue} onchange={(e) => openListing(e.currentTarget.value)}>
+          {#if !categoryValue}<option value="" disabled hidden>—</option>{/if}
+          {#each categories as c (c.url)}
+            <option value={c.url}>{c.name}</option>
+          {/each}
+        </select>
+      </div>
+
+      <form class="search" onsubmit={search}>
+        <input
+          placeholder="Search your video here by name or code..."
+          bind:value={query}
+          disabled={!currentSite?.search}
+        />
+        <button type="button" onclick={() => notYet("Search from all sites")} title="Search from all sites">
+          <img src="/icons/icon_compass_dark.png" alt="" />
+        </button>
+        <button type="submit" title="Search"><img src="/icons/icon_search.png" alt="" /></button>
+      </form>
+
+      <div class="dropdown select-all">
+        <select
+          value=""
+          onchange={(e) => {
+            selectMenu(e.currentTarget.value);
+            e.currentTarget.value = "";
+          }}
+        >
+          <option value="" disabled hidden>Select All</option>
+          <option value="all">Select All</option>
+          <option value="none">Clear Selection</option>
+        </select>
+      </div>
+
+      <button class="btn" onclick={() => notYet("Add to Queue")}>Add to Queue</button>
+      <button class="btn primary" onclick={() => notYet("Download Selected")}>Download Selected</button>
+    </div>
+
+    <div class="body">
+      <aside>
+        <h3><img src="/icons/icon_tag_accent_dark.png" alt="" />{sidebarTitle}</h3>
+        {#each groups as g (g.name)}
+          {@const open = !!expanded[g.name]}
+          <button
+            class="group"
+            class:open
+            onclick={() => (expanded = { ...expanded, [g.name]: !open })}
+          >
+            <span class="arrow">{open ? "▾" : "▸"}</span>{g.name} ({g.items.length})
+          </button>
+          {#if open}
+            {#each g.items as it (it.url)}
+              <button class="tag" class:active={it.url === base} onclick={() => openListing(it.url)}>
+                •&nbsp;&nbsp;{it.name}
+              </button>
+            {/each}
+          {/if}
+        {/each}
+      </aside>
+
+      <main class="grid" style:--cols={columns}>
+        {#if loading && videos.length === 0}
+          <div class="msg"><div class="spinner"></div></div>
+        {:else if error}
+          <p class="msg error">{error}</p>
+        {:else if !loading && videos.length === 0 && base}
+          <p class="msg">No videos found.</p>
+        {/if}
+        {#each videos as v (v.url)}
+          <VideoCard
+            video={v}
+            selected={selected.has(v.url)}
+            onselect={() => toggleSelect(v.url)}
+            onpreview={() => openUrl(v.url)}
+            onfavorite={() => notYet("Favorites")}
+          />
+        {/each}
+        {#if loading && videos.length}<div class="veil"></div>{/if}
+      </main>
+    </div>
+
+    <footer>
+      <span class="status">{selected.size ? `${selected.size} Selected` : loading ? "Loading…" : "Ready"}</span>
+      <nav>
+        <button onclick={() => goto(1)} disabled={page <= 1 || loading}>« First</button>
+        <button onclick={() => goto(page - 1)} disabled={page <= 1 || loading}>‹ Prev</button>
+        <span class="page">Page {page}</span>
+        <button class="next" onclick={() => goto(page + 1)} disabled={loading || videos.length === 0}>
+          Next ›
+        </button>
+        <form onsubmit={jump}>
+          <input bind:value={jumpTo} inputmode="numeric" aria-label="Page number" />
+          <button type="submit">Go</button>
+        </form>
+      </nav>
+    </footer>
+  {/if}
+
+  {#if toast}<div class="toast">{toast}</div>{/if}
+</div>
+
+<style>
+  .shell {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    position: relative;
+  }
+
+  /* ── toolbar ─────────────────────────────────────────────── */
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  .sites {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--control-radius);
+  }
+  .sites button {
+    height: 30px;
+    padding: 0 14px;
+    background: none;
+    border: none;
+    border-radius: 6px;
+    font-size: 13px;
+  }
+  .sites button:hover {
+    background: var(--bg-card-hover);
+  }
+  .sites button.active {
+    background: var(--accent-dim);
+    color: var(--accent);
+  }
+
+  .dropdown {
+    position: relative;
+  }
+  .dropdown::after {
+    content: "";
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    width: 7px;
+    height: 7px;
+    border: solid var(--text-2);
+    border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-70%) rotate(45deg);
+    pointer-events: none;
+  }
+  .dropdown select {
+    appearance: none;
+    height: 38px;
+    padding: 0 34px 0 12px;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--control-radius);
+    cursor: pointer;
+  }
+  .category select {
+    width: 160px;
+    text-overflow: ellipsis;
+  }
+  .select-all select {
+    width: 120px;
+  }
+  .dropdown select:hover {
+    border-color: var(--border-hover);
+  }
+  select option {
+    background: var(--bg-card);
+  }
+
+  .search {
+    flex: 1;
+    min-width: 200px;
+    display: flex;
+    align-items: center;
+    height: 38px;
+    padding: 0 6px 0 12px;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--control-radius);
+  }
+  .search:focus-within {
+    border-color: var(--border-hover);
+  }
+  .search input {
+    flex: 1;
+    min-width: 0;
+    background: none;
+    border: none;
+    outline: none;
+  }
+  .search input::placeholder {
+    color: var(--text-dim);
+  }
+  .search button {
+    width: 30px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    background: none;
+    border: none;
+    border-radius: 6px;
+  }
+  .search button:hover {
+    background: var(--bg-card-hover);
+  }
+  .search img {
+    width: 18px;
+    height: 18px;
+  }
+
+  .btn {
+    height: 38px;
+    padding: 0 16px;
+    white-space: nowrap;
+    background: transparent;
+    border: 1px solid var(--border-hover);
+    border-radius: var(--control-radius);
+    font-size: 13px;
+  }
+  .btn:hover {
+    background: var(--bg-card-hover);
+  }
+  .btn.primary {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .btn.primary:hover {
+    background: var(--accent-dim);
+  }
+
+  /* ── body: sidebar + grid ───────────────────────────────── */
+  .body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+  aside {
+    width: 190px;
+    flex-shrink: 0;
+    overflow-y: auto;
+    padding: 6px 6px 12px;
+  }
+  aside h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 6px 8px 14px;
+    font-size: 15px;
+    color: var(--accent);
+  }
+  aside h3 img {
+    width: 18px;
+    height: 18px;
+  }
+  .group,
+  .tag {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: var(--control-radius);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .group {
+    height: 32px;
+    margin: 2px 0;
+    padding: 0 8px;
+    font-size: 13px;
+  }
+  .group .arrow {
+    display: inline-block;
+    width: 14px;
+    font-size: 9px;
+    color: var(--text-2);
+  }
+  .group:hover {
+    background: var(--bg-card-hover);
+  }
+  .group.open {
+    background: var(--bg-card);
+    border-color: var(--border);
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .tag {
+    height: 26px;
+    padding: 0 10px 0 18px;
+    font-size: 12px;
+    color: var(--text-2);
+    border-radius: 6px;
+  }
+  .tag:hover {
+    background: var(--accent-dim);
+  }
+  .tag.active {
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  .grid {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+    overflow-y: auto;
+    padding: 4px 14px 16px 6px;
+    display: grid;
+    grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+    gap: 16px;
+    align-content: start;
+  }
+  .veil {
+    position: fixed;
+    inset: 0;
+    background: rgba(13, 13, 17, 0.35);
+    pointer-events: none;
+  }
+  .msg {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: center;
+    margin-top: 120px;
+    color: var(--text-2);
+  }
+  .msg.error {
+    color: var(--accent);
+  }
+
+  /* ── footer ──────────────────────────────────────────────── */
+  footer {
+    height: 38px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    background: var(--bg-header);
+    border-top: 1px solid var(--border);
+  }
+  .status {
+    font: 12px var(--mono);
+    color: var(--text-2);
+  }
+  footer nav,
+  footer form {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  footer button {
+    background: none;
+    border: none;
+    padding: 4px 8px;
+    color: var(--text-2);
+    font-size: 13px;
+  }
+  footer button:hover:not(:disabled) {
+    color: var(--text);
+  }
+  footer button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  footer .page {
+    padding: 0 10px;
+    font-weight: 700;
+  }
+  footer .next {
+    color: var(--accent);
+  }
+  footer form {
+    margin-left: 14px;
+  }
+  footer input {
+    width: 48px;
+    height: 24px;
+    text-align: center;
+    background: var(--bg-input);
+    border: none;
+    border-bottom: 2px solid var(--accent);
+    outline: none;
+  }
+
+  /* ── misc ────────────────────────────────────────────────── */
+  .center {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+  }
+  .center.muted {
+    color: var(--text-2);
+  }
+  .center pre {
+    max-width: 80vw;
+    white-space: pre-wrap;
+    color: var(--text-2);
+    user-select: text;
+  }
+  .spinner {
+    width: 28px;
+    height: 28px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .toast {
+    position: absolute;
+    left: 50%;
+    bottom: 54px;
+    transform: translateX(-50%);
+    padding: 8px 16px;
+    background: var(--bg-card-hover);
+    border: 1px solid var(--border-hover);
+    border-radius: var(--control-radius);
+    font-size: 13px;
+  }
+</style>
