@@ -42,6 +42,14 @@ try:
 except Exception:
     pass
 
+# Failures the app recovers from (a preference not saved, an unreadable queue)
+# go to %APPDATA%\FetchJAV\logs\fetchjav.log; see applog.py.
+try:
+    import applog
+    applog.setup('fetchjav')
+except Exception:
+    pass
+
 
 def _run_translation_diagnostic_if_requested():
     whisper_input = _os.environ.get(

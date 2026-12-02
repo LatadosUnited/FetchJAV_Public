@@ -26,6 +26,7 @@ if REPO_ROOT not in sys.path:
 
 import requests  # noqa: E402
 
+import applog  # noqa: E402
 import config  # noqa: E402
 import locales  # noqa: E402
 import site_i18n  # noqa: E402
@@ -552,6 +553,8 @@ def main(argv=None):
             stream.reconfigure(encoding='utf-8', errors='replace')
         except (AttributeError, ValueError):
             pass
+    # stderr also reaches the desktop app's own console ([python] lines).
+    applog.setup('desktop-core')
 
     global DOWNLOADS, PREVIEWS, SETTINGS
     DOWNLOADS = Downloads()

@@ -4,6 +4,10 @@ import re
 import threading
 from urllib.parse import urlsplit
 
+import applog
+
+_log = applog.get(__name__)
+
 
 headers = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -81,14 +85,18 @@ def _load_prefs():
         try:
             with open(p, 'r', encoding='utf-8') as f:
                 raw = json.load(f)
+        except FileNotFoundError:
+            continue
         except Exception:
+            _log.warning('preferences file %s is unreadable', p, exc_info=True)
             continue
         if isinstance(raw, dict):
             if p != path:
+                _log.warning('restored preferences from %s', p)
                 try:
                     _save_prefs(raw)
                 except Exception:
-                    pass
+                    _log.warning('could not save the restored preferences', exc_info=True)
             return dict(raw)
         if isinstance(raw, str):
             result = {'theme': raw}
@@ -96,7 +104,7 @@ def _load_prefs():
                 try:
                     _save_prefs(result)
                 except Exception:
-                    pass
+                    _log.warning('could not save the restored preferences', exc_info=True)
             return result
     return {}
 
@@ -118,7 +126,20 @@ def _save_prefs(prefs):
             f.flush()
             os.fsync(f.fileno())
     except Exception:
-        pass
+        _log.debug('could not write the preferences backup', exc_info=True)
+
+
+def _set_pref(key, value):
+    """Store one preference; a failure is logged, not raised. True if saved."""
+    try:
+        with _prefs_lock:
+            prefs = _load_prefs()
+            prefs[key] = value
+            _save_prefs(prefs)
+        return True
+    except Exception:
+        _log.warning('could not save preference %r', key, exc_info=True)
+        return False
 
 
 def get_theme():
@@ -134,13 +155,7 @@ def set_theme(mode):
     mode = (mode or '').strip().lower()
     if mode not in {'system', 'light', 'dark'}:
         mode = 'dark'
-    try:
-        with _prefs_lock:
-            prefs = _load_prefs()
-            prefs['theme'] = mode
-            _save_prefs(prefs)
-    except Exception:
-        pass
+    _set_pref('theme', mode)
 
 
 # Codes of locales.LANGUAGES (tests/test_locales.py keeps the two in step).
@@ -160,13 +175,7 @@ def set_ui_lang(code):
     code = (code or '').strip()
     if code not in VALID_UI_LANGS:
         code = 'en'
-    try:
-        with _prefs_lock:
-            prefs = _load_prefs()
-            prefs['lang'] = code
-            _save_prefs(prefs)
-    except Exception:
-        pass
+    _set_pref('lang', code)
 
 
 def get_resolution_pref():
@@ -182,13 +191,7 @@ def set_resolution_pref(pref):
     pref = str(pref or '').strip().lower()
     if pref not in VALID_RESOLUTION_PREFS:
         pref = 'highest'
-    try:
-        with _prefs_lock:
-            prefs = _load_prefs()
-            prefs['resolution'] = pref
-            _save_prefs(prefs)
-    except Exception:
-        pass
+    _set_pref('resolution', pref)
 
 
 def get_subtitle_pref():
@@ -204,13 +207,7 @@ def set_subtitle_pref(pref):
     pref = str(pref or '').strip().lower()
     if pref not in VALID_SUBTITLE_PREFS:
         pref = 'none'
-    try:
-        with _prefs_lock:
-            prefs = _load_prefs()
-            prefs['subtitle_mode'] = pref
-            _save_prefs(prefs)
-    except Exception:
-        pass
+    _set_pref('subtitle_mode', pref)
 
 
 VALID_FILENAME_MODES = {'full-title', 'code-only'}
@@ -242,13 +239,7 @@ def get_filename_mode():
 def set_filename_mode(value):
     """Persist the shared filename mode without disturbing other preferences."""
     mode = normalize_filename_mode(value)
-    try:
-        with _prefs_lock:
-            prefs = _load_prefs()
-            prefs['filename_mode'] = mode
-            _save_prefs(prefs)
-    except Exception:
-        pass
+    _set_pref('filename_mode', mode)
     return mode
 
 
@@ -265,13 +256,7 @@ def get_inactive_sites():
 
 
 def set_inactive_sites(inactive_sites):
-    try:
-        with _prefs_lock:
-            prefs = _load_prefs()
-            prefs['inactive_sites'] = sorted(list({str(x).strip() for x in (inactive_sites or set()) if str(x).strip()}))
-            _save_prefs(prefs)
-    except Exception:
-        pass
+    _set_pref('inactive_sites', sorted(list({str(x).strip() for x in (inactive_sites or set()) if str(x).strip()})))
 
 
 def _normalize_recognition_quality(value):
@@ -313,13 +298,7 @@ def get_recognition_quality():
 def set_recognition_quality(value):
     """Persist a normalized speech-recognition quality for both GUIs."""
     quality = _normalize_recognition_quality(value)
-    try:
-        with _prefs_lock:
-            prefs = _load_prefs()
-            prefs['recognition_quality'] = quality
-            _save_prefs(prefs)
-    except Exception:
-        pass
+    _set_pref('recognition_quality', quality)
     return quality
 
 
@@ -341,13 +320,7 @@ def get_download_concurrency():
 def set_download_concurrency(value):
     """Persist a clamped simultaneous-video-download limit."""
     normalized = _normalize_download_concurrency(value)
-    try:
-        with _prefs_lock:
-            prefs = _load_prefs()
-            prefs['download_concurrency'] = normalized
-            _save_prefs(prefs)
-    except Exception:
-        pass
+    _set_pref('download_concurrency', normalized)
     return normalized
 
 
@@ -369,13 +342,7 @@ def get_max_workers_per_video():
 def set_max_workers_per_video(value):
     """Persist a clamped per-video segment worker limit for every client."""
     normalized = normalize_max_workers_per_video(value)
-    try:
-        with _prefs_lock:
-            prefs = _load_prefs()
-            prefs['max_workers_per_video'] = normalized
-            _save_prefs(prefs)
-    except Exception:
-        pass
+    _set_pref('max_workers_per_video', normalized)
     return normalized
 
 
@@ -695,10 +662,12 @@ def load_cf_overrides():
             CF_OVERRIDES = {}
         return
     except Exception:
+        _log.warning('Cloudflare override file %s is unreadable; moved to .bak',
+                     path, exc_info=True)
         try:
             os.replace(path, path + '.bak')
         except Exception:
-            pass
+            _log.warning('could not move %s aside', path, exc_info=True)
         with _cf_lock:
             CF_OVERRIDES = {}
         return
@@ -738,13 +707,13 @@ def save_cf_overrides():
             os.fsync(f.fileno())
         os.replace(tmp, path)
     except Exception:
-        pass
+        _log.warning('could not save the Cloudflare overrides', exc_info=True)
 
 
 try:
     load_cf_overrides()
 except Exception:
-    pass
+    _log.warning('could not load the Cloudflare overrides', exc_info=True)
 
 
 def get_saved_videos():
@@ -822,6 +791,7 @@ def add_saved_video(video_info: dict):
             _invalidate_saved_cache()
             return True
     except Exception:
+        _log.warning('could not save preferences', exc_info=True)
         return False
 
 
@@ -841,6 +811,7 @@ def remove_saved_video(url: str):
             _invalidate_saved_cache()
             return True
     except Exception:
+        _log.warning('could not save preferences', exc_info=True)
         return False
 
 
@@ -864,6 +835,7 @@ def clear_saved_videos():
             _save_prefs(prefs)
             _invalidate_saved_cache()
     except Exception:
+        _log.warning('could not save preferences', exc_info=True)
         pass
 
 
@@ -878,6 +850,7 @@ def export_saved_videos(filepath: str) -> int:
             json.dump(saved, f, ensure_ascii=False, indent=2, sort_keys=True)
         return len(saved)
     except Exception:
+        _log.warning('could not export saved videos to %s', filepath, exc_info=True)
         return 0
 
 
@@ -891,8 +864,10 @@ def import_saved_videos(filepath: str) -> int:
         with open(filepath, 'r', encoding='utf-8') as f:
             data = json.load(f)
         if not isinstance(data, list):
+            _log.warning('%s is not a saved-videos export (expected a list)', filepath)
             return 0
     except Exception:
+        _log.warning('could not read saved videos from %s', filepath, exc_info=True)
         return 0
     try:
         with _prefs_lock:
@@ -924,6 +899,7 @@ def import_saved_videos(filepath: str) -> int:
                 _invalidate_saved_cache()
             return added
     except Exception:
+        _log.warning('could not save preferences', exc_info=True)
         return 0
 
 
@@ -968,17 +944,12 @@ def add_view_history(video):
             prefs['view_history'] = hist[:100]
             _save_prefs(prefs)
     except Exception:
+        _log.warning('could not save preferences', exc_info=True)
         pass
 
 
 def clear_view_history():
-    try:
-        with _prefs_lock:
-            prefs = _load_prefs()
-            prefs['view_history'] = []
-            _save_prefs(prefs)
-    except Exception:
-        pass
+    _set_pref('view_history', [])
 
 
 def remove_view_history(url):
@@ -990,6 +961,7 @@ def remove_view_history(url):
                 prefs['view_history'] = [item for item in hist if isinstance(item, dict) and item.get('url') != url]
                 _save_prefs(prefs)
     except Exception:
+        _log.warning('could not save preferences', exc_info=True)
         pass
 
 
@@ -1032,17 +1004,12 @@ def add_download_history(item):
             prefs['download_history'] = hist[:100]
             _save_prefs(prefs)
     except Exception:
+        _log.warning('could not save preferences', exc_info=True)
         pass
 
 
 def clear_download_history():
-    try:
-        with _prefs_lock:
-            prefs = _load_prefs()
-            prefs['download_history'] = []
-            _save_prefs(prefs)
-    except Exception:
-        pass
+    _set_pref('download_history', [])
 
 
 def remove_download_history(url):
@@ -1054,6 +1021,7 @@ def remove_download_history(url):
                 prefs['download_history'] = [i for i in hist if isinstance(i, dict) and i.get('url') != url]
                 _save_prefs(prefs)
     except Exception:
+        _log.warning('could not save preferences', exc_info=True)
         pass
 
 
@@ -1098,6 +1066,7 @@ def toggle_favorite_tag(name, kind='tag'):
             _save_prefs(prefs)
             return is_fav
     except Exception:
+        _log.warning('could not save preferences', exc_info=True)
         return False
 
 
@@ -1115,13 +1084,7 @@ def get_video_ocr_enabled() -> bool:
 
 
 def set_video_ocr_enabled(enabled: bool):
-    try:
-        with _prefs_lock:
-            prefs = _load_prefs()
-            prefs['video_ocr_enabled'] = bool(enabled)
-            _save_prefs(prefs)
-    except Exception:
-        pass
+    _set_pref('video_ocr_enabled', bool(enabled))
 
 
 def get_video_ocr_lang() -> str:
@@ -1137,13 +1100,7 @@ def set_video_ocr_lang(lang: str):
     lang = str(lang or 'zh').strip().lower()
     if lang not in VALID_VIDEO_OCR_LANGS:
         lang = 'zh'
-    try:
-        with _prefs_lock:
-            prefs = _load_prefs()
-            prefs['video_ocr_lang'] = lang
-            _save_prefs(prefs)
-    except Exception:
-        pass
+    _set_pref('video_ocr_lang', lang)
 
 
 def get_video_ocr_backend() -> str:
@@ -1159,13 +1116,7 @@ def set_video_ocr_backend(backend: str):
     backend = str(backend or 'auto').strip().lower()
     if backend not in VALID_VIDEO_OCR_BACKENDS:
         backend = 'auto'
-    try:
-        with _prefs_lock:
-            prefs = _load_prefs()
-            prefs['video_ocr_backend'] = backend
-            _save_prefs(prefs)
-    except Exception:
-        pass
+    _set_pref('video_ocr_backend', backend)
 
 
 def get_video_ocr_auto_mode() -> str:
@@ -1181,13 +1132,7 @@ def set_video_ocr_auto_mode(mode: str):
     mode = str(mode or 'manual_only').strip().lower()
     if mode not in VALID_VIDEO_OCR_MODES:
         mode = 'manual_only'
-    try:
-        with _prefs_lock:
-            prefs = _load_prefs()
-            prefs['video_ocr_auto_mode'] = mode
-            _save_prefs(prefs)
-    except Exception:
-        pass
+    _set_pref('video_ocr_auto_mode', mode)
 
 
 

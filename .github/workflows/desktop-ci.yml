@@ -52,7 +52,7 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install Linux WebView libraries
         if: runner.os == 'Linux'
@@ -64,7 +64,7 @@ jobs:
             librsvg2-dev libxdo-dev libssl-dev
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "24"
           cache: npm
@@ -116,10 +116,10 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python 3.12.10
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12.10"
           cache: pip
@@ -144,3 +144,4 @@ jobs:
           tests/test_browse_logic.py
           tests/test_preview_logic.py
           tests/test_download_queue.py
+          tests/test_applog.py

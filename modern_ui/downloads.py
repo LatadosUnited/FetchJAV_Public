@@ -4,6 +4,7 @@ import csv
 import os
 import threading
 
+import applog
 import config
 import M3U8Sites
 from M3U8Sites.M3U8Crawler import MirrorsBlockedError
@@ -23,6 +24,7 @@ MAX_CONCURRENT = 32
 MAX_PERSIST_ROWS = 1000
 HARD_LOAD_LIMIT = 5000
 CSV_PATH = config.queue_csv_path()
+_log = applog.get(__name__)
 ERR_BLOCKED = '__cf_blocked__'
 INFLIGHT_STATES = frozenset({
     '準備中', '下載中', '等待中', '字幕準備中', '字幕辨識中', '字幕翻譯中',
@@ -654,10 +656,12 @@ class DownloadManager:
                     if url not in keep_urls:
                         self._items.pop(url, None)
         except (OSError, UnicodeDecodeError, csv.Error):
+            _log.warning('download queue %s is unreadable; moved to .bak and '
+                         'starting with an empty queue', path, exc_info=True)
             try:
                 os.replace(path, path + '.bak')
             except Exception:
-                pass
+                _log.warning('could not move %s aside', path, exc_info=True)
 
     @property
     def active_count(self) -> int:
