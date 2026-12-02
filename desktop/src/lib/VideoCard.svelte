@@ -2,6 +2,7 @@
   // One browse card, as in modern_ui/browse_grid.py: cover with duration and
   // subtitle badges, two-line title, then heart / Preview / Select.
   import { api, type Video } from "$lib/api";
+  import { t } from "$lib/i18n.svelte";
 
   let {
     video,
@@ -38,11 +39,11 @@
   <p class="title" title={video.title}>{video.title}</p>
 
   <div class="actions">
-    <button class="heart" class:on={saved} onclick={onfavorite} aria-label="Favorite">
+    <button class="heart" class:on={saved} onclick={onfavorite} aria-label={t("card_save_tip")} title={t("card_save_tip")}>
       <img src={saved ? "/icons/icon_heart_filled_dark.png" : "/icons/icon_heart_white.png"} alt="" />
     </button>
-    <button onclick={onpreview}>Preview</button>
-    <button class="sel" onclick={onselect}>{selected ? "Selected" : "Select"}</button>
+    <button onclick={onpreview}>{t("preview")}</button>
+    <button class="sel" onclick={onselect}>{selected ? t("selected") : t("select")}</button>
   </div>
 </article>
 

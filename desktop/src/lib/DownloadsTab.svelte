@@ -5,6 +5,7 @@
   import { open as pickFolder } from "@tauri-apps/plugin-dialog";
   import { downloads, inTauri, type DownloadItem, type DownloadsSnapshot } from "$lib/api";
   import { prefs, setDest } from "$lib/prefs.svelte";
+  import { t } from "$lib/i18n.svelte";
 
   let { onstatus }: { onstatus: (text: string) => void } = $props();
 
@@ -56,7 +57,7 @@
     if (s.status.pending) parts.push(`${s.labels.waiting} ${s.status.pending}`);
     if (s.status.done) parts.push(`${s.labels.done} ${s.status.done}`);
     if (s.notice) parts.push(s.notice);
-    return parts.length ? parts.join("  |  ") : "Ready";
+    return parts.length ? parts.join("  |  ") : t("status_ready");
   }
 
   async function act(task: () => Promise<unknown>) {
@@ -98,31 +99,31 @@
 <div class="tab">
   <section class="inputs">
     <div class="row">
-      <span class="label">Save to</span>
+      <span class="label">{t("save_location")}</span>
       <div class="field">
         <input value={dest} onchange={(e) => setDest(e.currentTarget.value.trim())} spellcheck="false" />
-        <button class="icon" onclick={() => act(() => downloads.openFolder(prefs.dest))} title="Open">
-          <img src="/icons/icon_open_dark.png" alt="Open" />
+        <button class="icon" onclick={() => act(() => downloads.openFolder(prefs.dest))} title={t("open_btn")}>
+          <img src="/icons/icon_open_dark.png" alt={t("open_btn")} />
         </button>
-        <button class="icon" onclick={browse} title="Browse" disabled={!inTauri}>
-          <img src="/icons/icon_browse_dark.png" alt="Browse" />
+        <button class="icon" onclick={browse} title={t("browse_folder")} disabled={!inTauri}>
+          <img src="/icons/icon_browse_dark.png" alt={t("browse_folder")} />
         </button>
       </div>
-      <span class="dim">Speed</span>
+      <span class="dim">{t("speed_limit")}</span>
       <div class="dropdown">
         <select
           value={snap?.speed ?? 0}
           onchange={(e) => act(() => downloads.setSpeed(Number(e.currentTarget.value)))}
         >
           {#each snap?.speed_choices ?? [0] as mbps (mbps)}
-            <option value={mbps}>{mbps === 0 ? "Unlimited" : `${mbps} MB/s`}</option>
+            <option value={mbps}>{mbps === 0 ? t("unlimited") : `${mbps} MB/s`}</option>
           {/each}
         </select>
       </div>
     </div>
 
     <form class="row" onsubmit={(e) => (e.preventDefault(), submit(false))}>
-      <span class="label">Video URL</span>
+      <span class="label">{t("url_label")}</span>
       <input class="url" bind:value={url} spellcheck="false" />
       <div class="dropdown action">
         <select
@@ -134,20 +135,20 @@
             submit(all);
           }}
         >
-          <option value="" disabled hidden>Download</option>
-          <option value="one">Download</option>
-          <option value="all">Download All</option>
+          <option value="" disabled hidden>{t("download_btn")}</option>
+          <option value="one">{t("download_btn")}</option>
+          <option value="all">{t("download_all_btn")}</option>
         </select>
       </div>
-      <button type="button" class="btn danger" onclick={() => act(downloads.cancelAll)}>Cancel All</button>
-      <button type="button" class="btn muted" onclick={() => act(downloads.clear)}>Clear</button>
+      <button type="button" class="btn danger" onclick={() => act(downloads.cancelAll)}>{t("cancel_all")}</button>
+      <button type="button" class="btn muted" onclick={() => act(downloads.clear)}>{t("clear_list")}</button>
     </form>
     {#if message}<p class="message">{message}</p>{/if}
   </section>
 
   <div class="list">
     {#if snap && snap.items.length === 0}
-      <p class="empty">No downloads yet</p>
+      <p class="empty">{t("dl_list_empty")}</p>
     {/if}
     {#each snap?.items ?? [] as item (item.url)}
       {@const [color, bg] = STATE_STYLE[item.state] ?? ["var(--text-2)", "var(--bg-badge)"]}
@@ -169,14 +170,14 @@
         {/if}
         <div class="actions">
           {#if item.retryable}
-            <button class="retry" onclick={() => act(() => downloads.retry(item.url))} title="Retry">↻</button>
+            <button class="retry" onclick={() => act(() => downloads.retry(item.url))} title={t("retry_btn")}>↻</button>
           {/if}
-          <button class="remove" onclick={() => act(() => downloads.remove(item.url))} title="Remove">✕</button>
+          <button class="remove" onclick={() => act(() => downloads.remove(item.url))} title={t("remove_btn")}>✕</button>
         </div>
       </div>
     {/each}
     {#if snap?.hidden}
-      <p class="empty small">+{snap.hidden} more not shown</p>
+      <p class="empty small">{t("dl_list_more_not_shown", { n: snap.hidden })}</p>
     {/if}
   </div>
 </div>

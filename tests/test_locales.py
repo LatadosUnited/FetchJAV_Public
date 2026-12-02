@@ -36,7 +36,7 @@ import locales
 from M3U8Sites.SiteMissAV import MissAVBrowser
 
 
-LANGS = ['en', 'zh', 'zh-Hans', 'ja', 'ko']
+LANGS = ['en', 'zh', 'zh-Hans', 'ja', 'ko', 'pt-BR']
 PLACEHOLDER_RE = re.compile(r'\{(\w+)\}')
 
 
@@ -215,3 +215,9 @@ def test_korean_language_selection_defaults_missav():
     app._on_lang_change('한국어')
     assert app._site_key == 'MissAV'
     assert applied == ['ko']
+
+
+def test_config_accepts_every_ui_language():
+    import config
+    assert config.VALID_UI_LANGS == {code for code, _name in locales.LANGUAGES}
+    assert set(LANGS) == set(config.VALID_UI_LANGS)

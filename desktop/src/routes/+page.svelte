@@ -13,7 +13,9 @@
     type VideoRef,
   } from "$lib/api";
   import DownloadsTab from "$lib/DownloadsTab.svelte";
+  import { loadI18n, t } from "$lib/i18n.svelte";
   import PreviewView from "$lib/PreviewView.svelte";
+  import SettingsTab from "$lib/SettingsTab.svelte";
   import { prefs } from "$lib/prefs.svelte";
   import TitleBar, { type Tab } from "$lib/TitleBar.svelte";
   import VideoCard from "$lib/VideoCard.svelte";
@@ -25,7 +27,7 @@
   let sites = $state<Site[]>([]);
   let site = $state("");
   let categories = $state<Category[]>([]);
-  let sidebarTitle = $state("Tags");
+  let sidebarTitle = $state("");
   let groups = $state<SidebarGroup[]>([]);
   let expanded = $state<Record<string, boolean>>({});
 
@@ -39,7 +41,7 @@
   let error = $state("");
   let toast = $state("");
   // Download queue status line (modern_ui/downloads_tab._refresh_downloads).
-  let queueStatus = $state("Ready");
+  let queueStatus = $state("");
 
   // Preview page: the open video and the ones it was reached from (Back).
   let previewStack = $state<VideoRef[]>([]);
@@ -63,12 +65,10 @@
   onMount(async () => {
     try {
       await connect();
+      await loadI18n();
       sites = await api.sites();
       boot = "ready";
-      saved
-        .urls()
-        .then((urls) => (savedUrls = new Set(urls)))
-        .catch(() => {});
+      reloadSaved();
       if (sites.length) selectSite(sites[0].key);
     } catch (e) {
       bootError = String(e instanceof Error ? e.message : e);
@@ -180,7 +180,45 @@
     toastTimer = setTimeout(() => (toast = ""), 2200);
   }
   function notYet(what: string) {
-    showToast(`${what}: em breve no app novo`);
+    showToast(t("coming_soon", { feature: what }));
+  }
+
+  function reloadSaved() {
+    saved
+      .urls()
+      .then((urls) => (savedUrls = new Set(urls)))
+      .catch(() => {});
+  }
+
+  /** Sources changed in Settings: refresh the site pills, keep the site if still on. */
+  async function reloadSites() {
+    try {
+      sites = await api.sites();
+      if (!sites.some((s) => s.key === site) && sites.length) selectSite(sites[0].key);
+    } catch (e) {
+      showToast(String(e instanceof Error ? e.message : e));
+    }
+  }
+
+  async function reloadLanguage() {
+    await loadI18n();
+    const key = site;
+    if (!key) return;
+    api.categories(key).then((c) => site === key && (categories = c)).catch(() => {});
+    api
+      .sidebar(key)
+      .then((r) => {
+        if (site !== key) return;
+        sidebarTitle = r.title;
+        groups = r.groups;
+      })
+      .catch(() => {});
+  }
+
+  /** From Settings (saved videos, history): show the video's preview. */
+  function previewFromSettings(v: VideoRef) {
+    previewStack = [v];
+    tab = "browse";
   }
 
   function cardRef(v: Video): VideoRef {
@@ -199,7 +237,7 @@
       if (on) next.add(v.url);
       else next.delete(v.url);
       savedUrls = next;
-      showToast(on ? "Saved to favorites" : "Removed from favorites");
+      showToast(on ? t("video_saved_toast") : t("video_removed_toast"));
     } catch (e) {
       showToast(String(e instanceof Error ? e.message : e));
     }
@@ -209,7 +247,7 @@
     try {
       const names = v.title ? { [v.url]: v.title } : {};
       const { added } = await downloads.add([v.url], names, start, prefs.dest);
-      showToast(added ? (start ? "Download started" : "Added to the list") : "Already in the queue");
+      showToast(added ? (start ? t("queue_started_one") : t("queue_added_one")) : t("queue_already"));
     } catch (e) {
       showToast(String(e instanceof Error ? e.message : e));
     }
@@ -217,7 +255,7 @@
 
   /** Add to Queue (start = false) or Download Selected (start = true). */
   async function queueSelected(start: boolean) {
-    if (!selected.size) return showToast("Select videos first");
+    if (!selected.size) return showToast(t("select_videos_first"));
     const urls = [...selected];
     const names = Object.fromEntries(
       videos.filter((v) => selected.has(v.url)).map((v) => [v.url, v.title]),
@@ -225,7 +263,7 @@
     try {
       const { added } = await downloads.add(urls, names, start, prefs.dest);
       selected = new Set();
-      showToast(start ? `${added} started downloading` : `${added} added to the list`);
+      showToast(start ? t("queue_started_n", { n: added }) : t("queue_added_n", { n: added }));
     } catch (e) {
       showToast(String(e instanceof Error ? e.message : e));
     }
@@ -238,21 +276,28 @@
   <TitleBar bind:tab onhome={() => (tab = "browse")} onrefresh={() => base && loadPage()} />
 
   {#if boot === "connecting"}
-    <div class="center"><div class="spinner"></div><p>Starting the Python core…</p></div>
+    <div class="center"><div class="spinner"></div><p>{t("app_starting")}</p></div>
   {:else if boot === "failed"}
     <div class="center">
-      <h2>Could not start the Python core</h2>
+      <h2>{t("app_start_failed")}</h2>
       <pre>{bootError}</pre>
     </div>
   {:else}
     <!-- Kept mounted so the queue keeps polling and the status line stays current. -->
     <div class="view" class:hidden={tab !== "download"}>
       <DownloadsTab onstatus={(t) => (queueStatus = t)} />
-      <footer><span class="status">{queueStatus}</span></footer>
+      <footer><span class="status">{queueStatus || t("status_ready")}</span></footer>
     </div>
 
     {#if tab === "settings"}
-      <div class="center muted"><p>Settings: em breve no app novo.</p></div>
+      <div class="view">
+        <SettingsTab
+          onopenvideo={previewFromSettings}
+          onsiteschange={reloadSites}
+          onsavedchange={reloadSaved}
+          onlangchange={reloadLanguage}
+        />
+      </div>
     {/if}
 
     <div class="view" class:hidden={tab !== "browse"}>
@@ -276,14 +321,14 @@
 
       <form class="search" onsubmit={search}>
         <input
-          placeholder="Search your video here by name or code..."
+          placeholder={t("search_placeholder")}
           bind:value={query}
           disabled={!currentSite?.search}
         />
-        <button type="button" onclick={() => notYet("Search from all sites")} title="Search from all sites">
+        <button type="button" onclick={() => notYet(t("search_all_title"))} title={t("search_all_tip_off")}>
           <img src="/icons/icon_compass_dark.png" alt="" />
         </button>
-        <button type="submit" title="Search"><img src="/icons/icon_search.png" alt="" /></button>
+        <button type="submit" title={t("search_btn")}><img src="/icons/icon_search.png" alt="" /></button>
       </form>
 
       <div class="dropdown select-all">
@@ -294,14 +339,14 @@
             e.currentTarget.value = "";
           }}
         >
-          <option value="" disabled hidden>Select All</option>
-          <option value="all">Select All</option>
-          <option value="none">Clear Selection</option>
+          <option value="" disabled hidden>{t("select_all_btn")}</option>
+          <option value="all">{t("select_all_btn")}</option>
+          <option value="none">{t("unselect_all_btn")}</option>
         </select>
       </div>
 
-      <button class="btn" onclick={() => queueSelected(false)}>Add to Queue</button>
-      <button class="btn primary" onclick={() => queueSelected(true)}>Download Selected</button>
+      <button class="btn" onclick={() => queueSelected(false)}>{t("add_to_queue")}</button>
+      <button class="btn primary" onclick={() => queueSelected(true)}>{t("download_selected")}</button>
     </div>
 
     {#if previewVideo}
@@ -317,7 +362,7 @@
     {/if}
     <div class="body" class:hidden={!!previewVideo}>
       <aside>
-        <h3><img src="/icons/icon_tag_accent_dark.png" alt="" />{sidebarTitle}</h3>
+        <h3><img src="/icons/icon_tag_accent_dark.png" alt="" />{sidebarTitle || t("sidebar_title")}</h3>
         {#each groups as g (g.name)}
           {@const open = !!expanded[g.name]}
           <button
@@ -343,7 +388,7 @@
         {:else if error}
           <p class="msg error">{error}</p>
         {:else if !loading && videos.length === 0 && base}
-          <p class="msg">No videos found.</p>
+          <p class="msg">{t("no_results")}</p>
         {/if}
         {#each videos as v (v.url)}
           <VideoCard
@@ -360,17 +405,17 @@
     </div>
 
     <footer class:hidden={!!previewVideo}>
-      <span class="status">{selected.size ? `${selected.size} Selected` : loading ? "Loading…" : queueStatus}</span>
+      <span class="status">{selected.size ? t("n_selected", { n: selected.size }) : loading ? t("loading_browse") : queueStatus || t("status_ready")}</span>
       <nav>
-        <button onclick={() => goto(1)} disabled={page <= 1 || loading}>« First</button>
-        <button onclick={() => goto(page - 1)} disabled={page <= 1 || loading}>‹ Prev</button>
-        <span class="page">Page {page}</span>
+        <button onclick={() => goto(1)} disabled={page <= 1 || loading}>{t("first_page")}</button>
+        <button onclick={() => goto(page - 1)} disabled={page <= 1 || loading}>{t("prev_page")}</button>
+        <span class="page">{t("page_n", { n: page })}</span>
         <button class="next" onclick={() => goto(page + 1)} disabled={loading || videos.length === 0}>
-          Next ›
+          {t("next_page")}
         </button>
         <form onsubmit={jump}>
-          <input bind:value={jumpTo} inputmode="numeric" aria-label="Page number" />
-          <button type="submit">Go</button>
+          <input bind:value={jumpTo} inputmode="numeric" aria-label={t("page_n", { n: "" }).trim()} />
+          <button type="submit">{t("go_btn")}</button>
         </form>
       </nav>
     </footer>
@@ -692,9 +737,6 @@
     align-items: center;
     justify-content: center;
     gap: 12px;
-  }
-  .center.muted {
-    color: var(--text-2);
   }
   .center pre {
     max-width: 80vw;

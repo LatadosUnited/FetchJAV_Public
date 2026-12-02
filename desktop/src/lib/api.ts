@@ -97,6 +97,40 @@ export interface VideoRef {
   site?: string;
 }
 
+export interface SettingsSnapshot {
+  lang: string;
+  languages: { code: string; name: string }[];
+  sites: { key: string; active: boolean }[];
+  concurrency: number;
+  concurrency_max: number;
+  workers: number;
+  workers_max: number;
+  resolution: string;
+  resolutions: string[];
+  filename_mode: string;
+  proxy: { mode: string; url: string; status: string; level: "ok" | "warn" | "error" | "off" };
+  cf: { hosts: string[]; set: string[]; overrides: Record<string, { cookie?: string; ua?: string }> };
+  paths: { data: string; queue: string };
+}
+export interface HistoryItem {
+  url: string;
+  name?: string;
+  title?: string;
+  label?: string;
+  dest?: string;
+  thumbnail?: string;
+  duration?: string;
+  site_name?: string;
+  timestamp?: number;
+}
+export interface SavedVideo {
+  url: string;
+  title?: string;
+  thumbnail?: string;
+  duration?: string;
+  site_name?: string;
+}
+
 let conn: { base: string; token: string } | null = null;
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -175,7 +209,29 @@ export const saved = {
   toggle: (v: VideoRef) => post<{ saved: boolean }>("/saved/toggle", v).then((r) => r.saved),
 };
 
+export const settings = {
+  get: () => get<SettingsSnapshot>("/settings"),
+  /** Apply one setting; returns the new snapshot. */
+  set: (key: string, value: unknown) => post<SettingsSnapshot>("/settings", { key, value }),
+  history: () => get<{ downloads: HistoryItem[]; views: HistoryItem[] }>("/history"),
+  historyRemove: (kind: "downloads" | "views", url: string) =>
+    post<{ downloads: HistoryItem[]; views: HistoryItem[] }>("/history/remove", { kind, url }),
+  historyClear: (kind: "downloads" | "views") =>
+    post<{ downloads: HistoryItem[]; views: HistoryItem[] }>("/history/clear", { kind }),
+  saved: () => get<{ videos: SavedVideo[] }>("/saved/list").then((r) => r.videos),
+  savedRemove: (url: string) => post<{ videos: SavedVideo[] }>("/saved/remove", { url }).then((r) => r.videos),
+  savedClear: () => post("/saved/clear"),
+  openDataFolder: () => post("/open-data-folder"),
+};
+
 export const api = {
+  i18n: () =>
+    get<{
+      lang: string;
+      font: string;
+      languages: { code: string; name: string }[];
+      strings: Record<string, string>;
+    }>("/i18n"),
   sites: () => get<{ sites: Site[] }>("/sites").then((r) => r.sites),
   categories: (site: string) =>
     get<{ categories: Category[] }>("/categories", { site }).then((r) => r.categories),

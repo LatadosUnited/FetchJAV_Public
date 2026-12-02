@@ -17,7 +17,7 @@ hiddenimports = [
     'cloudscraper', 'Crypto.Cipher.AES', 'm3u8', 'bs4', 'requests', 'certifi',
     'imageio_ffmpeg', 'imageio_ffmpeg.binaries',
     'curl_cffi', '_cffi_backend', 'socks', 'urllib3.contrib.socks',
-    'ssl_util', 'downloads_api', 'preview_api',
+    'ssl_util', 'downloads_api', 'preview_api', 'settings_api',
 ]
 
 # Package data: cloudscraper browser profiles, certifi certs, curl_cffi's

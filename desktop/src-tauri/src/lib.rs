@@ -22,10 +22,17 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![api_status])
         .setup(|app| {
             // Installed app: resources/core/fetchjav-core(.exe), see tauri.conf.json.
-            let bundled = app.path().resource_dir().ok().map(|dir| {
-                dir.join("core")
-                    .join(format!("fetchjav-core{}", std::env::consts::EXE_SUFFIX))
-            });
+            // Debug builds always run the core from source: `tauri dev` also
+            // copies the resources into target/debug, and that copy is
+            // whatever was last packaged, not the code being edited.
+            let bundled = if cfg!(debug_assertions) {
+                None
+            } else {
+                app.path().resource_dir().ok().map(|dir| {
+                    dir.join("core")
+                        .join(format!("fetchjav-core{}", std::env::consts::EXE_SUFFIX))
+                })
+            };
             app.state::<Arc<Sidecar>>().start(bundled);
             Ok(())
         })

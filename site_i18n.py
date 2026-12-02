@@ -194,8 +194,34 @@ CATEGORY_I18N = {
 }
 
 
+# Brazilian Portuguese for the English names above (tag groups and the main
+# listing sections). Tag names without an entry here stay in English.
+PT_BR_BY_EN = {
+    'Clothing': 'Roupas', 'Body': 'Corpo', 'Acts': 'Atos', 'Kinks': 'Fetiches',
+    'Story': 'Enredo', 'Roles': 'Papéis', 'Places': 'Lugares', 'Misc': 'Diversos',
+    'Latest': 'Mais recentes', 'Popular': 'Populares', 'New': 'Novidades',
+    "Today's Hot": 'Em alta hoje', 'Weekly Hot': 'Em alta na semana',
+    'Monthly Hot': 'Em alta no mês', 'Chinese Subtitles': 'Legendas em chinês',
+    'English Subtitles': 'Legendas em inglês', 'New Releases': 'Lançamentos',
+    'Uncensored Leaks': 'Vazamentos sem censura', 'Uncensored': 'Sem censura',
+    'Censored': 'Com censura', 'Amateur': 'Amador', 'Mosaic Removed': 'Mosaico removido',
+    'Latest Release': 'Lançamentos recentes', 'Latest Upload': 'Envios recentes',
+    'Daily Popular': 'Populares do dia', 'Weekly Popular': 'Populares da semana',
+    'Monthly Popular': 'Populares do mês', 'Most Viewed': 'Mais vistos',
+    'Top Rated': 'Mais bem avaliados', 'Longest Duration': 'Mais longos',
+    'Recent Uploads': 'Envios recentes', 'Trending': 'Em alta',
+    'Most Views': 'Mais visualizações', 'Most Likes': 'Mais curtidos',
+    'Over 4 Hours': 'Mais de 4 horas', 'Variety Show': 'Programa de variedades',
+    'Debut / Retirement': 'Estreia / Despedida', 'Holiday Theme': 'Tema de feriado',
+    'Fan Appreciation': 'Agradecimento aos fãs',
+}
+
+
 def loc(table, key, fallback=''):
     entry = table.get(key)
     if not entry:
         return fallback or key
-    return entry.get(get_lang()) or entry.get('en') or fallback or key
+    lang = get_lang()
+    if lang == 'pt-BR' and 'pt-BR' not in entry:
+        return PT_BR_BY_EN.get(entry.get('en', ''), entry.get('en')) or fallback or key
+    return entry.get(lang) or entry.get('en') or fallback or key

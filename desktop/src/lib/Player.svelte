@@ -5,6 +5,7 @@
   import Hls from "hls.js";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { inTauri } from "$lib/api";
+  import { t } from "$lib/i18n.svelte";
 
   let { src, kind, poster }: { src: string; kind: string; poster: string } = $props();
 
@@ -46,7 +47,7 @@
         if (!data.fatal) return;
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) h.startLoad();
         else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) h.recoverMediaError();
-        else error = `Playback failed (${data.details})`;
+        else error = t("player_failed", { details: data.details });
       });
       h.loadSource(url);
       h.attachMedia(el);
@@ -163,7 +164,7 @@
     onwaiting={() => (waiting = true)}
     onplaying={() => (waiting = false)}
     oncanplay={() => (waiting = false)}
-    onerror={() => (error = "This stream could not be played.")}
+    onerror={() => (error = t("player_error"))}
   ></video>
 
   {#if error}
@@ -173,7 +174,7 @@
   {/if}
 
   <div class="controls">
-    <button class="play" onclick={toggle} aria-label={playing ? "Pause" : "Play"}>
+    <button class="play" onclick={toggle} aria-label={playing ? t("player_pause") : t("player_play")}>
       {#if playing}
         <svg viewBox="0 0 24 24"><path d="M7 5h3v14H7zM14 5h3v14h-3z" /></svg>
       {:else}
@@ -189,13 +190,13 @@
         max={duration || 0}
         step="0.1"
         value={current}
-        aria-label="Seek"
+        aria-label={t("player_seek")}
         oninput={(e) => ((seeking = true), (current = Number(e.currentTarget.value)))}
         onchange={(e) => ((seeking = false), seekTo(Number(e.currentTarget.value)))}
       />
     </div>
 
-    <button class="vol-icon" onclick={toggleMute} aria-label={muted ? "Unmute" : "Mute"}>
+    <button class="vol-icon" onclick={toggleMute} aria-label={muted ? t("player_unmute") : t("player_mute")}>
       <svg viewBox="0 0 24 24">
         <path d="M4 9h4l5-4v14l-5-4H4z" />
         {#if !muted && volume > 0}<path class="wave" d="M16 9a4 4 0 0 1 0 6" />{/if}
@@ -208,13 +209,13 @@
         max="1"
         step="0.01"
         value={muted ? 0 : volume}
-        aria-label="Volume"
+        aria-label={t("player_volume")}
         oninput={(e) => setVolume(Number(e.currentTarget.value))}
       />
     </div>
 
-    <button class="btn" disabled title="Subtitles: coming soon">CC</button>
-    <button class="btn" onclick={toggleFullscreen}>{fullscreen ? "Exit" : "Full"}</button>
+    <button class="btn" disabled title={t("player_cc_soon")}>CC</button>
+    <button class="btn" onclick={toggleFullscreen}>{fullscreen ? t("player_exit_fullscreen") : t("player_fullscreen")}</button>
   </div>
 </div>
 

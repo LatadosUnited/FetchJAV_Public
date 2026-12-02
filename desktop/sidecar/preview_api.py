@@ -53,6 +53,17 @@ class Previews:
             'saved': config.is_video_saved(url),
         }
         if source.is_playable:
+            # Recent View Video History, as modern_ui/preview.py records it.
+            try:
+                config.add_view_history({
+                    'url': url,
+                    'title': source.title or video.get('title') or url,
+                    'thumbnail': source.thumbnail or video.get('thumbnail') or '',
+                    'duration': source.duration or video.get('duration') or '',
+                    'site_name': source.site_name,
+                })
+            except Exception as exc:
+                print(f'[view history] {exc}', file=sys.stderr, flush=True)
             with self._lock:
                 token = self._proxy.register(source.headers)
                 result['stream'] = self._proxy.proxied_url(token, source.media_url)

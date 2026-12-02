@@ -187,7 +187,11 @@ class Downloads:
         return os.path.abspath(dest or DEFAULT_DEST)
 
     def open_folder(self, dest):
-        folder = self.resolve_dest(dest)
+        self.open_path(self.resolve_dest(dest))
+
+    @staticmethod
+    def open_path(folder):
+        """Show a local folder in the system file manager."""
         if not os.path.isdir(folder):
             raise DownloadsError(404, f'{T("open_folder_failed_title")}: {folder}')
         if sys.platform == 'win32':

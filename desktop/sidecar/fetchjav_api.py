@@ -37,6 +37,7 @@ from video_identity import detect_video_card_badges  # noqa: E402
 
 from downloads_api import Downloads, DownloadsError  # noqa: E402
 from preview_api import PreviewError, Previews  # noqa: E402
+from settings_api import Settings, SettingsError  # noqa: E402
 
 # Same UI language the customtkinter app uses (site names, tags, categories).
 locales.set_lang(config.get_ui_lang() or 'en')
@@ -47,6 +48,7 @@ MAX_BODY_BYTES = 1024 * 1024
 
 DOWNLOADS = None  # Downloads, created in main()
 PREVIEWS = None  # Previews, created in main()
+SETTINGS = None  # Settings, created in main()
 
 _thumb_session = requests.Session()
 _thumb_session.mount('https://', SharedSSLAdapter(pool_connections=8, pool_maxsize=32))
@@ -240,7 +242,7 @@ def make_handler(token):
                     raise ApiError(404, f'no route: {method} {parsed.path}')
                 arg = self._json_body() if method == 'POST' else params
                 getattr(self, route)(arg)
-            except (ApiError, DownloadsError, PreviewError) as e:
+            except (ApiError, DownloadsError, PreviewError, SettingsError) as e:
                 self._send_json(e.status, {'error': e.message})
             except Exception as e:  # keep the server alive on adapter bugs
                 traceback.print_exc()
@@ -262,6 +264,18 @@ def make_handler(token):
         # ── routes ──────────────────────────────────────────────────
         def r_health(self, _params):
             self._send_json(200, {'ok': True, 'version': API_VERSION})
+
+        def r_i18n(self, _params):
+            """Every UI string in the current language (English where missing)."""
+            lang = locales.get_lang()
+            strings = dict(locales.STRINGS['en'])
+            strings.update(locales.STRINGS.get(lang, {}))
+            self._send_json(200, {
+                'lang': lang,
+                'font': locales.ui_font(),
+                'languages': [{'code': c, 'name': n} for c, n in locales.LANGUAGES],
+                'strings': strings,
+            })
 
         def r_sites(self, _params):
             inactive = set(config.get_inactive_sites())
@@ -376,6 +390,39 @@ def make_handler(token):
         def r_saved_toggle(self, body):
             self._send_json(200, {'saved': PREVIEWS.toggle_saved(_video(body))})
 
+        # ── settings (desktop/sidecar/settings_api.py) ─────────────
+        def r_settings(self, _params):
+            self._send_json(200, SETTINGS.snapshot())
+
+        def r_settings_set(self, body):
+            self._send_json(200, SETTINGS.update(body))
+
+        def r_history(self, _params):
+            self._send_json(200, SETTINGS.history())
+
+        def r_history_remove(self, body):
+            SETTINGS.history_remove(body.get('kind'), _body_str(body, 'url'))
+            self._send_json(200, SETTINGS.history())
+
+        def r_history_clear(self, body):
+            SETTINGS.history_clear(body.get('kind'))
+            self._send_json(200, SETTINGS.history())
+
+        def r_saved_list(self, _params):
+            self._send_json(200, {'videos': SETTINGS.saved_list()})
+
+        def r_saved_remove(self, body):
+            SETTINGS.saved_remove(_body_str(body, 'url'))
+            self._send_json(200, {'videos': SETTINGS.saved_list()})
+
+        def r_saved_clear(self, _body):
+            SETTINGS.saved_clear()
+            self._send_json(200, {'videos': []})
+
+        def r_open_data_folder(self, _body):
+            SETTINGS.open_data_folder()
+            self._send_json(200, {'ok': True})
+
     return Handler
 
 
@@ -400,6 +447,7 @@ def _dest(body):
 ROUTES = {
     ('GET', '/health'): 'r_health',
     ('GET', '/sites'): 'r_sites',
+    ('GET', '/i18n'): 'r_i18n',
     ('GET', '/categories'): 'r_categories',
     ('GET', '/sidebar'): 'r_sidebar',
     ('GET', '/page'): 'r_page',
@@ -418,6 +466,15 @@ ROUTES = {
     ('POST', '/preview/details'): 'r_preview_details',
     ('GET', '/saved'): 'r_saved',
     ('POST', '/saved/toggle'): 'r_saved_toggle',
+    ('GET', '/saved/list'): 'r_saved_list',
+    ('POST', '/saved/remove'): 'r_saved_remove',
+    ('POST', '/saved/clear'): 'r_saved_clear',
+    ('GET', '/settings'): 'r_settings',
+    ('POST', '/settings'): 'r_settings_set',
+    ('GET', '/history'): 'r_history',
+    ('POST', '/history/remove'): 'r_history_remove',
+    ('POST', '/history/clear'): 'r_history_clear',
+    ('POST', '/open-data-folder'): 'r_open_data_folder',
 }
 
 
@@ -460,9 +517,10 @@ def main(argv=None):
         except (AttributeError, ValueError):
             pass
 
-    global DOWNLOADS, PREVIEWS
+    global DOWNLOADS, PREVIEWS, SETTINGS
     DOWNLOADS = Downloads()
     PREVIEWS = Previews()
+    SETTINGS = Settings(DOWNLOADS)
     server = ThreadingHTTPServer(('127.0.0.1', args.port), make_handler(args.token))
     server.daemon_threads = True
     if not args.no_stdin_watch:

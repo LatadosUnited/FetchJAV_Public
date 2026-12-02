@@ -10,6 +10,7 @@
     type VideoRef,
   } from "$lib/api";
   import Player from "$lib/Player.svelte";
+  import { t } from "$lib/i18n.svelte";
 
   let {
     video,
@@ -84,12 +85,12 @@
   function rows(d: PreviewDetails | null) {
     const list = (v: string[] | undefined) => (v && v.length ? v : null);
     return [
-      ["Actor", list(d?.actor)],
-      ["Actress", list(d?.actress)],
-      ["Director", list(d?.director)],
-      ["Studio", list(d?.studio) ?? (site ? [site] : null)],
-      ["Tags", list(d?.tags)],
-      ["Release Date", d?.release_date ? [d.release_date] : null],
+      [t("preview_actor"), list(d?.actor)],
+      [t("preview_actress"), list(d?.actress)],
+      [t("preview_director"), list(d?.director)],
+      [t("preview_studio"), list(d?.studio) ?? (site ? [site] : null)],
+      [t("preview_tags"), list(d?.tags)],
+      [t("preview_release_date"), d?.release_date ? [d.release_date] : null],
     ] as [string, string[] | null][];
   }
 
@@ -110,7 +111,7 @@
     {:else if source.stream}
       <Player src={source.stream} kind={source.kind} poster={api.thumbUrl(source.thumbnail)} />
     {:else}
-      <div class="stage message error">{source.error || "No playable stream was found"}</div>
+      <div class="stage message error">{source.error || t("preview_no_source")}</div>
     {/if}
 
     <h1>{title}</h1>
@@ -120,19 +121,19 @@
       {#if source?.kind}<span class="chip">{source.kind.toUpperCase()}</span>{/if}
       {#if duration}<span class="chip">{duration}</span>{/if}
       <div class="actions">
-        <button class="heart" class:on={saved} onclick={() => onfavorite({ ...video, title })} aria-label="Favorite">
+        <button class="heart" class:on={saved} onclick={() => onfavorite({ ...video, title })} aria-label={t("card_save_tip")} title={t("card_save_tip")}>
           <img src={saved ? "/icons/icon_heart_filled_dark.png" : "/icons/icon_heart_white.png"} alt="" />
         </button>
-        <button onclick={() => onqueue({ ...video, title }, false)}><span class="plus">+</span> Add to Queue</button>
+        <button onclick={() => onqueue({ ...video, title }, false)}><span class="plus">+</span> {t("add_to_queue")}</button>
         <button onclick={() => onqueue({ ...video, title }, true)}>
-          <img src="/icons/icon_download_dark.png" alt="" /> Download
+          <img src="/icons/icon_download_dark.png" alt="" /> {t("download_btn")}
         </button>
       </div>
     </div>
 
     <div class="info">
-      <h2>Info</h2>
-      {#each rows(details) as [label, values] (label)}
+      <h2>{t("preview_info")}</h2>
+      {#each rows(details) as [label, values], i (i)}
         <div class="row">
           <span class="label">{label}:</span>
           <span class="values">
@@ -147,23 +148,23 @@
         </div>
       {/each}
       <div class="row">
-        <span class="label">Duration:</span><span class="values"><span>{duration || "N/A"}</span></span>
+        <span class="label">{t("preview_duration")}:</span><span class="values"><span>{duration || "N/A"}</span></span>
       </div>
       <div class="row">
-        <span class="label">Media Format:</span>
+        <span class="label">{t("preview_format")}:</span>
         <span class="values"><span>{(source?.kind || "hls").toUpperCase()}</span></span>
       </div>
       <div class="row">
-        <span class="label">Page URL:</span>
+        <span class="label">{t("preview_page_url")}:</span>
         <span class="values mono">{video.url}</span>
-        <button class="copy" onclick={() => copy(video.url)}>{copied === video.url ? "Copied" : "Copy"}</button>
+        <button class="copy" onclick={() => copy(video.url)}>{copied === video.url ? t("copied") : t("copy_btn")}</button>
       </div>
       {#if source?.media_url}
         <div class="row">
-          <span class="label">Media Stream:</span>
+          <span class="label">{t("preview_media_stream")}:</span>
           <span class="values mono">{source.media_url}</span>
           <button class="copy" onclick={() => copy(source!.media_url)}>
-            {copied === source.media_url ? "Copied" : "Copy"}
+            {copied === source.media_url ? t("copied") : t("copy_btn")}
           </button>
         </div>
       {/if}
@@ -178,11 +179,11 @@
   </section>
 
   <aside>
-    <button class="back" onclick={onback}><span>←</span> Related Videos</button>
+    <button class="back" onclick={onback}><span>←</span> {t("preview_related")}</button>
     {#if !details}
       <div class="spinner small"></div>
     {:else if relatedList.length === 0}
-      <p class="dim">No related videos found.</p>
+      <p class="dim">{t("preview_no_related")}</p>
     {/if}
     {#each relatedList as r (r.url)}
       <button class="rel" onclick={() => onopen(r)}>

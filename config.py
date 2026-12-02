@@ -143,18 +143,22 @@ def set_theme(mode):
         pass
 
 
+# Codes of locales.LANGUAGES (tests/test_locales.py keeps the two in step).
+VALID_UI_LANGS = frozenset({'en', 'zh', 'zh-Hans', 'ja', 'ko', 'pt-BR'})
+
+
 def get_ui_lang():
     code = _load_prefs().get('lang')
     if isinstance(code, str):
         code = code.strip()
-        if code in {'en', 'zh', 'zh-Hans', 'ja', 'ko'}:
+        if code in VALID_UI_LANGS:
             return code
     return None
 
 
 def set_ui_lang(code):
     code = (code or '').strip()
-    if code not in {'en', 'zh', 'zh-Hans', 'ja', 'ko'}:
+    if code not in VALID_UI_LANGS:
         code = 'en'
     try:
         with _prefs_lock:

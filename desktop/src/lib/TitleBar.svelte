@@ -2,6 +2,7 @@
   // Custom title bar, as in gui_modern.py: logo, centered tabs, refresh and
   // window buttons. The window itself has no native decorations.
   import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { t } from "$lib/i18n.svelte";
 
   export type Tab = "browse" | "download" | "settings";
 
@@ -18,39 +19,39 @@
     close: () => getCurrentWindow().close(),
   };
   const tabs: { key: Tab; label: string; icon: string }[] = [
-    { key: "browse", label: "Browse", icon: "explore" },
-    { key: "download", label: "Download", icon: "download" },
-    { key: "settings", label: "Settings", icon: "settings" },
+    { key: "browse", label: "tab_browse", icon: "explore" },
+    { key: "download", label: "tab_download", icon: "download" },
+    { key: "settings", label: "tab_settings", icon: "settings" },
   ];
 </script>
 
 <header data-tauri-drag-region>
-  <button class="brand" onclick={onhome} title="Browse">
+  <button class="brand" onclick={onhome} title={t("tab_browse")}>
     <img class="logo" src="/icons/logo.png" alt="" />
     <span>Fetch</span>
     <img class="jav" src="/icons/jav_gradient_dark.png" alt="JAV" />
   </button>
 
   <nav data-tauri-drag-region>
-    {#each tabs as t (t.key)}
-      <button class="tab" class:active={tab === t.key} onclick={() => (tab = t.key)}>
-        <img src="/icons/icon_{t.icon}_{tab === t.key ? 'active' : 'inactive'}.png" alt="" />
-        {t.label}
+    {#each tabs as tb (tb.key)}
+      <button class="tab" class:active={tab === tb.key} onclick={() => (tab = tb.key)}>
+        <img src="/icons/icon_{tb.icon}_{tab === tb.key ? 'active' : 'inactive'}.png" alt="" />
+        {t(tb.label)}
       </button>
     {/each}
   </nav>
 
   <div class="right">
-    <button class="icon refresh" onclick={onrefresh} title="Refresh">
-      <img src="/icons/icon_refresh_dark.png" alt="Refresh" />
+    <button class="icon refresh" onclick={onrefresh} title={t("refresh_btn")}>
+      <img src="/icons/icon_refresh_dark.png" alt={t("refresh_btn")} />
     </button>
-    <button class="win" onclick={() => win.minimize()} aria-label="Minimize">
+    <button class="win" onclick={() => win.minimize()} aria-label={t("window_minimize")}>
       <svg viewBox="0 0 10 10"><path d="M1 5h8" /></svg>
     </button>
-    <button class="win" onclick={() => win.toggleMaximize()} aria-label="Maximize">
+    <button class="win" onclick={() => win.toggleMaximize()} aria-label={t("window_maximize")}>
       <svg viewBox="0 0 10 10"><path d="M3 1h6v6M1 3h6v6H1z" /></svg>
     </button>
-    <button class="win close" onclick={() => win.close()} aria-label="Close">
+    <button class="win close" onclick={() => win.close()} aria-label={t("window_close")}>
       <svg viewBox="0 0 10 10"><path d="M1 1l8 8M9 1l-8 8" /></svg>
     </button>
   </div>

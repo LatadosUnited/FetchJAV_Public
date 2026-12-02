@@ -2,13 +2,17 @@
 # coding: utf-8
 """Localization strings for the GUI apps."""
 
-LANGUAGES = [('en', 'English'), ('zh', '繁體中文'), ('zh-Hans', '简体中文'), ('ja', '日本語'), ('ko', '한국어')]
+LANGUAGES = [
+    ('en', 'English'), ('zh', '繁體中文'), ('zh-Hans', '简体中文'), ('ja', '日本語'),
+    ('ko', '한국어'), ('pt-BR', 'Português (Brasil)'),
+]
 FONTS = {
     'en': 'Microsoft JhengHei',
     'zh': 'Microsoft JhengHei',
     'zh-Hans': 'Microsoft YaHei',
     'ja': 'Yu Gothic UI',
     'ko': 'Malgun Gothic',
+    'pt-BR': 'Segoe UI',
 }
 
 
@@ -2684,25 +2688,35 @@ STRINGS = {
     },
 }
 
+# Brazilian Portuguese lives in its own module, and the desktop app's strings
+# (in every language) in another; both use the same keys as 'en'.
+from locales_desktop import DESKTOP_STRINGS  # noqa: E402
+from locales_pt_br import PT_BR  # noqa: E402
+
+STRINGS['pt-BR'] = dict(PT_BR)
+for _lang, _strings in DESKTOP_STRINGS.items():
+    STRINGS[_lang].update(_strings)
+
 STATE_LABELS = {
-    '下載中': {'en': 'Downloading', 'zh': '下載中', 'zh-Hans': '下载中', 'ja': 'ダウンロード中', 'ko': '다운로드 중'},
-    '字幕準備中': {'en': 'Subtitle setup', 'zh': '字幕準備', 'zh-Hans': '字幕准备', 'ja': '字幕準備', 'ko': '자막 준비'},
-    '字幕辨識中': {'en': 'Transcribing', 'zh': '字幕辨識', 'zh-Hans': '字幕识别', 'ja': '音声認識', 'ko': '음성 인식'},
-    '字幕翻譯中': {'en': 'Translating', 'zh': '字幕翻譯', 'zh-Hans': '字幕翻译', 'ja': '字幕翻訳', 'ko': '자막 번역'},
-    '準備中': {'en': 'Preparing', 'zh': '準備中', 'zh-Hans': '准备中', 'ja': '準備中', 'ko': '준비 중'},
-    '等待中': {'en': 'Queued', 'zh': '等待中', 'zh-Hans': '等待中', 'ja': '待機中', 'ko': '대기 중'},
-    '已下載': {'en': 'Downloaded', 'zh': '已完成', 'zh-Hans': '已完成', 'ja': '完了', 'ko': '완료'},
+    '下載中': {'en': 'Downloading', 'zh': '下載中', 'zh-Hans': '下载中', 'ja': 'ダウンロード中', 'ko': '다운로드 중', 'pt-BR': 'Baixando'},
+    '字幕準備中': {'en': 'Subtitle setup', 'zh': '字幕準備', 'zh-Hans': '字幕准备', 'ja': '字幕準備', 'ko': '자막 준비', 'pt-BR': 'Preparando legenda'},
+    '字幕辨識中': {'en': 'Transcribing', 'zh': '字幕辨識', 'zh-Hans': '字幕识别', 'ja': '音声認識', 'ko': '음성 인식', 'pt-BR': 'Transcrevendo'},
+    '字幕翻譯中': {'en': 'Translating', 'zh': '字幕翻譯', 'zh-Hans': '字幕翻译', 'ja': '字幕翻訳', 'ko': '자막 번역', 'pt-BR': 'Traduzindo'},
+    '準備中': {'en': 'Preparing', 'zh': '準備中', 'zh-Hans': '准备中', 'ja': '準備中', 'ko': '준비 중', 'pt-BR': 'Preparando'},
+    '等待中': {'en': 'Queued', 'zh': '等待中', 'zh-Hans': '等待中', 'ja': '待機中', 'ko': '대기 중', 'pt-BR': 'Na fila'},
+    '已下載': {'en': 'Downloaded', 'zh': '已完成', 'zh-Hans': '已完成', 'ja': '完了', 'ko': '완료', 'pt-BR': 'Baixado'},
     '未偵測到日語語音': {
         'en': 'No Japanese speech detected',
         'zh': '未偵測到日語語音',
         'zh-Hans': '未检测到日语语音',
         'ja': '日本語の音声を検出できませんでした',
         'ko': '일본어 음성을 감지하지 못했습니다',
+        'pt-BR': 'Nenhuma fala em japonês detectada',
     },
-    '未完成': {'en': 'Incomplete', 'zh': '未完成', 'zh-Hans': '未完成', 'ja': '未完了', 'ko': '미완료'},
-    '已取消': {'en': 'Cancelled', 'zh': '已取消', 'zh-Hans': '已取消', 'ja': 'キャンセル', 'ko': '취소됨'},
-    '網址錯誤': {'en': 'Bad URL', 'zh': '網址錯誤', 'zh-Hans': '网址错误', 'ja': 'URLエラー', 'ko': 'URL 오류'},
-    '封鎖/解析失敗': {'en': 'Blocked', 'zh': '封鎖或解析失敗', 'zh-Hans': '封锁或解析失败', 'ja': 'ブロック', 'ko': '차단됨'},
+    '未完成': {'en': 'Incomplete', 'zh': '未完成', 'zh-Hans': '未完成', 'ja': '未完了', 'ko': '미완료', 'pt-BR': 'Incompleto'},
+    '已取消': {'en': 'Cancelled', 'zh': '已取消', 'zh-Hans': '已取消', 'ja': 'キャンセル', 'ko': '취소됨', 'pt-BR': 'Cancelado'},
+    '網址錯誤': {'en': 'Bad URL', 'zh': '網址錯誤', 'zh-Hans': '网址错误', 'ja': 'URLエラー', 'ko': 'URL 오류', 'pt-BR': 'URL inválida'},
+    '封鎖/解析失敗': {'en': 'Blocked', 'zh': '封鎖或解析失敗', 'zh-Hans': '封锁或解析失败', 'ja': 'ブロック', 'ko': '차단됨', 'pt-BR': 'Bloqueado'},
 }
 
 # Active language - set before GUI init

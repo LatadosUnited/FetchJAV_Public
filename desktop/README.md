@@ -10,7 +10,8 @@ desktop/
 └── sidecar/
     ├── fetchjav_api.py  Local API over the repo's site adapters (modern_ui/sites.py)
     ├── downloads_api.py Download queue over modern_ui/downloads.DownloadManager
-    └── preview_api.py   Preview streams (video_preview.py), details, saved videos
+    ├── preview_api.py   Preview streams (video_preview.py), details, saved videos
+    └── settings_api.py  Settings, history and saved-video lists (config.py)
 ```
 
 ## How it works
@@ -95,6 +96,24 @@ app's `%LOCALAPPDATA%\FetchJAV` data folder, and the program is `FetchJAV.exe`.
 The installed app saves downloads to `%USERPROFILE%\Downloads\FetchJAV` by
 default (running from source keeps the old `download` folder).
 
+## Settings
+
+`src/lib/SettingsTab.svelte` has General (language), Sources (active sites),
+Download (folder, simultaneous downloads, per-video workers, quality, filename
+format, speed), Network proxy, Cloudflare, Saved Videos, History and About.
+Values are read and written through `config.py`, so they are the old app's
+preferences.
+
+## Languages
+
+Every UI text goes through `t()` (`src/lib/i18n.svelte.ts`), filled from the
+core's `/i18n` route, so both apps share `locales.py`: English, 繁體中文,
+简体中文, 日本語, 한국어 and Português (Brasil) (`locales_pt_br.py`). Strings
+that only the desktop app needs are in `locales_desktop.py`, for every language.
+Changing the language in Settings switches the whole UI at once, including the
+font (`locales.FONTS`) and the site-provided category and tag-group names
+(`site_i18n.py`).
+
 ## Look and feel
 
 The UI copies the customtkinter app (`gui_modern.py`, `modern_ui/`): the dark
@@ -109,9 +128,11 @@ palette from `ui_theme.py` is in `src/lib/theme.css`, and the icons in
 - Linux/macOS packages: the config only builds the Windows NSIS installer.
 - Subtitles: the sidecar runs downloads with subtitles off (its venv has no
   speech or translation models), whatever the saved subtitle setting is.
-- Settings screen; the compass ("search all sites") only shows a "coming soon"
-  notice.
+- Settings not ported yet: Update, Subtitles & AI, theme (light mode), saved
+  videos import/export. The compass ("search all sites") only shows a
+  "coming soon" notice.
 - Player: subtitles (CC), and the "more from this category" and series rows of
   the old preview page.
 - The save folder is kept in the UI's local storage, not in the old app's settings.
-- Light theme and UI languages other than English.
+- Light theme. Tag names have no Portuguese or Korean translations yet (they
+  show in English).
