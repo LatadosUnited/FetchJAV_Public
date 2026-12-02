@@ -17,12 +17,15 @@ hiddenimports = [
     'cloudscraper', 'Crypto.Cipher.AES', 'm3u8', 'bs4', 'requests', 'certifi',
     'imageio_ffmpeg', 'imageio_ffmpeg.binaries',
     'curl_cffi', '_cffi_backend', 'socks', 'urllib3.contrib.socks',
-    'ssl_util', 'downloads_api', 'preview_api', 'settings_api', 'update_api', 'updater',
+    'ssl_util', 'downloads_api', 'preview_api', 'settings_api', 'update_api', 'updater', 'subtitles_api',
+    'subtitle_engine', 'subtitle_domain', 'remote_asr', 'llm_translation',
+    'translation_settings', 'opencc',
 ]
 
 # Package data: cloudscraper browser profiles, certifi certs, curl_cffi's
-# libcurl-impersonate, and the ffmpeg binary used for the final MP4 remux.
-for pkg in ('cloudscraper', 'certifi', 'curl_cffi', 'imageio_ffmpeg'):
+# libcurl-impersonate, the ffmpeg binary used for the final MP4 remux and
+# for subtitle audio, and OpenCC's dictionaries (Traditional Chinese).
+for pkg in ('cloudscraper', 'certifi', 'curl_cffi', 'imageio_ffmpeg', 'opencc'):
     pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
     datas += pkg_datas
     binaries += pkg_binaries

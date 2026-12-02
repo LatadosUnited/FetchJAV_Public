@@ -46,6 +46,8 @@ from downloads_api import Downloads, DownloadsError  # noqa: E402
 from preview_api import PreviewError, Previews  # noqa: E402
 from settings_api import Settings, SettingsError  # noqa: E402
 from update_api import Updates, UpdateError  # noqa: E402
+import subtitles_api  # noqa: E402
+from subtitles_api import SubtitlesError  # noqa: E402
 
 # Same UI language the customtkinter app uses (site names, tags, categories).
 locales.set_lang(config.get_ui_lang() or 'en')
@@ -314,7 +316,8 @@ def make_handler(token):
                     raise ApiError(404, f'no route: {method} {parsed.path}')
                 arg = self._json_body() if method == 'POST' else params
                 getattr(self, route)(arg)
-            except (ApiError, DownloadsError, PreviewError, SettingsError, UpdateError) as e:
+            except (ApiError, DownloadsError, PreviewError, SettingsError, UpdateError,
+                    SubtitlesError) as e:
                 self._send_json(e.status, {'error': e.message})
             except Exception as e:  # keep the server alive on adapter bugs
                 traceback.print_exc()
@@ -507,6 +510,15 @@ def make_handler(token):
             SETTINGS.saved_clear()
             self._send_json(200, {'videos': []})
 
+        def r_subtitles(self, _params):
+            self._send_json(200, subtitles_api.status())
+
+        def r_subtitles_set(self, body):
+            self._send_json(200, subtitles_api.update(body))
+
+        def r_subtitles_test(self, _body):
+            self._send_json(200, subtitles_api.test())
+
         def r_update_check(self, _params):
             self._send_json(200, UPDATES.check())
 
@@ -576,6 +588,9 @@ ROUTES = {
     ('POST', '/history/clear'): 'r_history_clear',
     ('POST', '/open-data-folder'): 'r_open_data_folder',
     ('GET', '/update/check'): 'r_update_check',
+    ('GET', '/subtitles'): 'r_subtitles',
+    ('POST', '/subtitles'): 'r_subtitles_set',
+    ('POST', '/subtitles/test'): 'r_subtitles_test',
     ('POST', '/update/install'): 'r_update_install',
     ('GET', '/update/status'): 'r_update_status',
 }

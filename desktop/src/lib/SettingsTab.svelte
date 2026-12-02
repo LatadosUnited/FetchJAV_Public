@@ -10,7 +10,10 @@
     downloads,
     inTauri,
     settings,
+    subtitles,
     type HistoryItem,
+    type SubtitleStatus,
+    type SubtitleTest,
     type SavedVideo,
     type SettingsSnapshot,
     type VideoRef,
@@ -35,7 +38,16 @@
     onlangchange: () => Promise<void>;
   } = $props();
 
-  type Section = "general" | "sources" | "download" | "proxy" | "cf" | "saved" | "history" | "about";
+  type Section =
+    | "general"
+    | "sources"
+    | "download"
+    | "subtitles"
+    | "proxy"
+    | "cf"
+    | "saved"
+    | "history"
+    | "about";
 
   let snap = $state<SettingsSnapshot | null>(null);
   let saved = $state<SavedVideo[]>([]);
@@ -51,6 +63,12 @@
   let cfHost = $state("");
   let cfCookie = $state("");
   let cfUa = $state("");
+  // Subtitles: the Colab notebook's URL and key (the key is never read back).
+  let subs = $state<SubtitleStatus | null>(null);
+  let colabUrl = $state("");
+  let colabKey = $state("");
+  let colabTest = $state<SubtitleTest | null>(null);
+  let testing = $state(false);
 
   /** A locales.py text, or the English fallback when the key is missing. */
   /** locales.py text (the second argument only documents the English). */
@@ -60,6 +78,7 @@
     ["general", L("general_settings_title", "General")],
     ["sources", t("sources_title")],
     ["download", L("download_settings", "Download")],
+    ["subtitles", L("subtitle_settings_title", "Subtitles & AI")],
     ["proxy", L("proxy_card_title", "Network proxy")],
     ["cf", t("cf_nav")],
     ["saved", L("saved_settings_title", "Saved Videos")],
@@ -100,7 +119,62 @@
   $effect(() => {
     if (section === "saved") refreshSaved();
     if (section === "history") refreshHistory();
+    if (section === "subtitles") refreshSubtitles();
   });
+
+  async function refreshSubtitles() {
+    try {
+      subs = await subtitles.get();
+      colabUrl = subs.url;
+    } catch (e) {
+      flash(errText(e), true);
+    }
+  }
+
+  async function setSubtitleMode(mode: string) {
+    try {
+      subs = await subtitles.setMode(mode);
+    } catch (e) {
+      flash(errText(e), true);
+    }
+  }
+
+  async function saveColab() {
+    try {
+      subs = await subtitles.saveColab(colabUrl, colabKey);
+      colabUrl = subs.url;
+      colabKey = "";
+      colabTest = null;
+      flash(t("subs_saved"));
+    } catch (e) {
+      flash(errText(e), true);
+    }
+  }
+
+  async function testColab() {
+    testing = true;
+    colabTest = null;
+    try {
+      colabTest = await subtitles.test();
+    } catch (e) {
+      flash(errText(e), true);
+    } finally {
+      testing = false;
+    }
+  }
+
+  const testText = (r: SubtitleTest) =>
+    r.ok
+      ? r.asr
+        ? t("subs_test_ok", { model: r.model ?? "" })
+        : t("subs_test_no_asr")
+      : r.error === "key"
+        ? t("subs_test_key")
+        : r.error === "unreachable"
+          ? t("subs_test_unreachable")
+          : r.error === "not_configured"
+            ? t("subs_status_url")
+            : t("subs_test_error", { code: r.error ?? "" });
 
   async function refreshSaved() {
     saved = await settings.saved().catch(() => []);
@@ -338,6 +412,69 @@
           </div>
         </div>
       </div>
+    {:else if section === "subtitles"}
+      <h2>{L("subtitle_settings_title", "Subtitles & AI")}</h2>
+      {#if !subs}
+        <div class="spinner"></div>
+      {:else}
+        <div class="card">
+          <div class="row">
+            <div class="text">
+              <span class="name">{t("subs_mode_label")}</span>
+              <span class="desc">{t("subs_mode_desc")}</span>
+            </div>
+            <div class="dropdown">
+              <select value={subs.mode} onchange={(e) => setSubtitleMode(e.currentTarget.value)}>
+                {#each subs.modes as m (m)}<option value={m}>{t(`subtitle_${m}`)}</option>{/each}
+              </select>
+            </div>
+          </div>
+          <p class="status-line" class:ok={subs.ready}>
+            {subs.ready
+              ? t("subs_status_ready")
+              : subs.reason === "url"
+                ? t("subs_status_url")
+                : subs.reason === "key"
+                  ? t("subs_status_key")
+                  : t("subs_status_not_selected")}
+          </p>
+        </div>
+
+        <h2>Google Colab</h2>
+        <div class="card">
+          <p class="desc block">{t("subs_colab_desc")}</p>
+          <div class="row">
+            <span class="name">{t("subs_url_label")}</span>
+            <input
+              class="wide mono"
+              bind:value={colabUrl}
+              placeholder="https://….trycloudflare.com/v1/chat/completions"
+              spellcheck="false"
+            />
+          </div>
+          <div class="row">
+            <span class="name">{t("subs_key_label")}</span>
+            <input
+              class="wide mono"
+              type="password"
+              bind:value={colabKey}
+              placeholder={subs.key_saved ? t("translation_key_state_saved_short") : ""}
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
+          <div class="row">
+            <span class="status" class:ok={colabTest?.ok && colabTest.asr} class:error={colabTest && !colabTest.ok}>
+              {testing ? t("subs_testing") : colabTest ? testText(colabTest) : ""}
+            </span>
+            <div class="buttons">
+              <button class="btn primary" onclick={saveColab} disabled={!colabUrl.trim()}>{t("subs_save")}</button>
+              <button class="btn" onclick={testColab} disabled={testing || !subs.url}>{t("subs_test")}</button>
+            </div>
+          </div>
+          <p class="note">{t("subs_privacy")}</p>
+        </div>
+      {/if}
     {:else if section === "proxy"}
       <h2>{L("proxy_card_title", "Network proxy")}</h2>
       <div class="card">
@@ -745,6 +882,21 @@
   }
   .status.error {
     color: var(--error);
+  }
+  .status-line {
+    margin: 6px 0 0;
+    padding: 10px 0 2px;
+    border-top: 1px solid var(--border);
+    color: var(--warning);
+    font-size: 12px;
+  }
+  .status-line.ok {
+    color: var(--success);
+  }
+  .row .status {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
   }
 
   .list {

@@ -4,8 +4,9 @@ Same queue file, states, concurrency and resume rules as the customtkinter
 app, so the two share history. Do not run both apps at once: each rewrites
 the queue file.
 
-Subtitles are not generated here yet (the sidecar venv has no speech or
-translation models), so downloads finish without them.
+AI subtitles run after each download through DownloadManager's subtitle
+queue, but only on the Google Colab notebook (subtitles_api.py); with any
+other setting downloads finish without them.
 """
 
 import os
@@ -25,6 +26,8 @@ from modern_ui.downloads import (
     CSV_PATH, ERR_BLOCKED, INFLIGHT_STATES, DownloadManager, _visible_window,
 )
 from video_identity import trusted_chinese_subtitle_evidence
+
+import subtitles_api
 
 def _default_dest():
     """'download' next to the sources, as main.py; the installed app has no
@@ -54,7 +57,7 @@ class Downloads:
     def __init__(self):
         self.manager = DownloadManager(
             max_concurrent=config.get_download_concurrency(),
-            subtitle_mode_getter=lambda: 'none')
+            subtitle_mode_getter=subtitles_api.mode_for_downloads)
         self.manager.load_csv(CSV_PATH)
         self.speed_mbps = 0
         self.notice = ''  # last crawl / URL message for the status line
@@ -79,6 +82,11 @@ class Downloads:
                 'pending': self.manager.pending_count,
                 'max': self.manager.max_concurrent,
                 'done': sum(1 for i in items if i.state in DONE_STATES),
+                'subtitles': (T('subtitle_queue_status',
+                                active=self.manager.subtitle_active_count,
+                                pending=self.manager.subtitle_pending_count)
+                              if self.manager.subtitle_active_count
+                              or self.manager.subtitle_pending_count else ''),
             },
             'labels': {
                 'downloading': state_label('下載中'),

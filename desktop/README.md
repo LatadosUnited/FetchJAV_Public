@@ -28,13 +28,13 @@ desktop/
 
 API (GET): `/health`, `/sites`, `/categories?site=`, `/sidebar?site=`,
 `/page?site=&base=&page=[&q=]`, `/search?site=&q=&page=`, `/search-all?q=&page=`,
-`/thumb?url=`, `/downloads`, `/saved`, `/settings`, `/history`, `/update/check`,
-`/update/status`.
+`/thumb?url=`, `/downloads`, `/saved`, `/settings`, `/history`, `/subtitles`,
+`/update/check`, `/update/status`.
 API (POST, JSON body): `/downloads/add`, `/downloads/url`, `/downloads/retry`,
 `/downloads/remove`, `/downloads/cancel-all`, `/downloads/clear`,
 `/downloads/speed`, `/downloads/open-folder`, `/preview/open`, `/preview/details`,
 `/preview/category`, `/preview/series`, `/saved/toggle`, `/settings`,
-`/update/install`.
+`/subtitles`, `/subtitles/test`, `/update/install`.
 
 ## Search From All
 
@@ -69,6 +69,34 @@ The Download tab uses the same `DownloadManager`, queue file
 (`%APPDATA%\FetchJAV\download_queue.csv`), concurrency setting and resume rules
 as the customtkinter app, so both show the same history. **Do not run both apps
 at the same time**: each one rewrites the queue file.
+
+## AI subtitles (Google Colab)
+
+The desktop app makes subtitles only on the Colab notebook
+(`colab/FetchJAV_Qwen_API.ipynb`, see the main README), never on this PC:
+speech recognition uses the classic app's **Colab GPU (sends audio)** quality
+and translation its **Google Colab** OpenAI-compatible profile, so the same
+URL and key serve both, and both apps share them.
+
+1. Run the notebook with **RECONHECIMENTO** checked in step 1.
+2. In Settings > Subtitles & AI, pick the subtitles you want, paste the URL and
+   key the notebook prints and press **Save** (this selects Colab for
+   recognition and translation). **Test connection** checks the key and
+   whether speech recognition is on.
+
+After each download, `DownloadManager`'s subtitle queue extracts the audio
+with ffmpeg, sends it in 5-minute FLAC chunks to the notebook, has the text
+translated there, and writes `.ja.srt`, `.en.srt`, `.zh-TW.srt` (OpenCC on
+this PC) or `.pt-BR.srt` next to the video. The Download tab shows the
+subtitle states and queue. If recognition or translation is set to anything
+else (for example back to local in the classic app), new downloads finish
+without subtitles instead of running a model here. The notebook URL changes
+every time it starts: paste the new one and save again.
+
+`desktop/sidecar/subtitles_api.py` holds the settings; the work is the classic
+app's `subtitle_engine.py` and `remote_asr.py`. `tests/test_desktop_subtitles.py`
+runs it end to end against the real Colab gateway with a fake Whisper and a
+fake translation model.
 
 ## Running (development)
 
@@ -164,10 +192,10 @@ release that GitHub marks as latest.
 - Code signing: the installer and executables are unsigned, so Windows
   SmartScreen warns on first run.
 - Linux/macOS packages: the config only builds the Windows NSIS installer.
-- Subtitles: the sidecar runs downloads with subtitles off (its venv has no
-  speech or translation models), whatever the saved subtitle setting is.
-- Settings not ported yet: Subtitles & AI, saved videos import/export.
-- Player: subtitles (CC).
+- Subtitles only on Colab (no local recognition or translation), and none in
+  the preview player (CC).
+- Settings not ported yet: saved videos import/export, other translation
+  providers (OpenAI, Anthropic, Gemini) and the video OCR options.
 - Updates are not signed or verified beyond the old updater's checks (size, `MZ`
   header); Tauri's signed updater plugin would need a signing key.
 - The save folder is kept in the UI's local storage, not in the old app's settings.

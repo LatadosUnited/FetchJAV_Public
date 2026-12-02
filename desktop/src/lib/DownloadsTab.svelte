@@ -56,6 +56,7 @@
     const parts: string[] = [];
     if (s.status.active) parts.push(`${s.labels.downloading} ${s.status.active}/${s.status.max}`);
     if (s.status.pending) parts.push(`${s.labels.waiting} ${s.status.pending}`);
+    if (s.status.subtitles) parts.push(s.status.subtitles);
     if (s.status.done) parts.push(`${s.labels.done} ${s.status.done}`);
     if (s.notice) parts.push(s.notice);
     return parts.length ? parts.join("  |  ") : t("status_ready");

@@ -49,7 +49,8 @@ export interface DownloadItem {
 export interface DownloadsSnapshot {
   items: DownloadItem[];
   hidden: number;
-  status: { active: number; pending: number; max: number; done: number };
+  /** `subtitles`: the subtitle queue line ("Subtitles 1, waiting 2"), or "". */
+  status: { active: number; pending: number; max: number; done: number; subtitles: string };
   labels: { downloading: string; waiting: string; done: string };
   notice: string;
   speed: number;
@@ -112,6 +113,26 @@ export interface VideoRef {
   thumbnail?: string;
   duration?: string;
   site?: string;
+}
+
+/** AI subtitles on the Colab notebook (desktop/sidecar/subtitles_api.py). */
+export interface SubtitleStatus {
+  mode: string;
+  modes: string[];
+  /** Notebook URL (tunnel root), "" when not set. */
+  url: string;
+  key_saved: boolean;
+  /** Downloads get subtitles. */
+  ready: boolean;
+  /** Why not: "url" | "key" | "not_selected" | "". */
+  reason: string;
+}
+export interface SubtitleTest {
+  ok: boolean;
+  asr?: boolean;
+  model?: string;
+  /** "not_configured" | "unreachable" | "key" | "invalid" | "http_<code>" */
+  error?: string;
 }
 
 export interface UpdateCheck {
@@ -233,6 +254,14 @@ export const preview = {
     post<{ videos: RelatedVideo[] }>("/preview/category", body).then((r) => r.videos),
   series: (body: MoreRequest) =>
     post<{ base: string; videos: SeriesVideo[] }>("/preview/series", body).then((r) => r.videos),
+};
+
+export const subtitles = {
+  get: () => get<SubtitleStatus>("/subtitles"),
+  /** `key` empty keeps the saved one. */
+  setMode: (mode: string) => post<SubtitleStatus>("/subtitles", { mode }),
+  saveColab: (url: string, key: string) => post<SubtitleStatus>("/subtitles", { colab: { url, key } }),
+  test: () => post<SubtitleTest>("/subtitles/test"),
 };
 
 export const updates = {
