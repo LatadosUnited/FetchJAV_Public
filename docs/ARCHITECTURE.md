@@ -47,13 +47,25 @@ JableTV/                                   (outer wrapper repo)
     ├── gui.py / jable_smalltool.py / main.py / subtitle_engine.py  shared
     ├── subtitle_common.py / srt_format.py / asr_output.py / subtitle_provenance.py
     │                                      split out of subtitle_engine.py (re-exported there) — fetchjav-owned
-    ├── applog.py                          log file for recovered failures (%APPDATA%\FetchJAV\logs) — fetchjav-owned
+    ├── applog.py                          log file for recovered failures (%APPDATA%\FetchJAV\logs);
+    │                                      FETCHJAV_LOG_LEVEL=DEBUG adds the expected ones — fetchjav-owned
+    ├── app_version.py                     the classic app's version (both windows, crash log, build) — fetchjav-owned
+    ├── desktop/                           Tauri desktop app (replacing the customtkinter UI) — fetchjav-owned
+    │   ├── src/                           Svelte UI (routes/ + lib/: tabs, player, preview, api.ts client)
+    │   ├── src-tauri/                     Rust shell: window, starts the Python core and passes it a token
+    │   ├── sidecar/                       the Python core: local HTTP API on 127.0.0.1 (fetchjav_api.py and
+    │   │                                  *_api.py), built with PyInstaller (fetchjav-core.spec) into sidecar/dist
+    │   └── README.md                      dev setup and release steps
     ├── locales.py                         i18n strings — shared (conflict-prone)
     ├── crashlog.py                        diagnostics — shared (conflict-prone)
-    ├── tests/                             pytest suite (670 tests) — mix of owned/shared
+    ├── tests/                             pytest suite (~900 tests; pytest.ini limits collection to it) — mix of owned/shared
+    ├── test_functions.py / test_multi_dl.py / take_screenshots.py
+    │                                      upstream's manual scripts, not part of the suite — upstream-owned
+    ├── docs/releases/                     past release notes
     ├── scripts/sync_upstream.py           upstream sync tool (this architecture)
     ├── docs/sync/ownership.json           ownership map consumed by the tool
-    └── build_tmp/                         local packaging artifacts (untracked, gitignored on main)
+    └── build_tmp/                         PyInstaller specs and version resources for the classic app
+                                           (gen_version.py reads app_version.py)
 ```
 
 ## Git model
@@ -87,6 +99,19 @@ These are the FetchJAV deliverables that the sync must always preserve:
 - **Updater**: downloads releases of *FetchJAV* (`FetchJAV/FetchJAV_Public`),
   not upstream builds.
 
+## Desktop app
+
+The Tauri app reuses the Python code instead of copying it: the sidecar calls
+`modern_ui/browse_logic.py`, `preview_logic.py`, `download_queue.py` and
+`downloads.py`, the site adapters and the subtitle engine, so a fix there
+reaches both UIs. Its local servers accept only requests carrying the token the
+Rust shell generated, answer CORS only for the app's own origins
+(`desktop/sidecar/app_origin.py`), and the `/thumb` proxy only fetches public
+HTTPS hosts. `.github/workflows/desktop-ci.yml` checks the UI, the Rust shell
+and the sidecar's tests on every push; the installer is built locally
+(`npm run build:core`, then `npm run tauri build`). The desktop app has its own
+version, in `desktop/package.json`, `tauri.conf.json` and `Cargo.toml`.
+
 ## Key integration surfaces
 
 - Upstream backend improvements worth syncing: scraper robustness in
@@ -110,3 +135,6 @@ These are the FetchJAV deliverables that the sync must always preserve:
   `subtitle_engine.py` and must be ported into the matching module. Only code
   the tests never monkeypatch was moved: what they patch must stay in
   `subtitle_engine.py`, or the patches would stop reaching the callers.
+  The rest (runtime installs, recognition, translation, generation) is tied
+  together through those patched names in both directions, so splitting it
+  further means retargeting the tests too; it was left in one file on purpose.

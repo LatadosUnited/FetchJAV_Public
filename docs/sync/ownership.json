@@ -38,7 +38,8 @@
     "srt_format.py",
     "asr_output.py",
     "subtitle_provenance.py",
-    "app_version.py"
+    "app_version.py",
+    "pytest.ini"
   ],
   "upstream_owned": [
     "ssl_util.py",
