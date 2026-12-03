@@ -77,8 +77,8 @@ def _log_path():
 
 def _app_version():
     try:
-        import config
-        return getattr(config, "APP_VERSION", "?")
+        from app_version import APP_VERSION
+        return APP_VERSION
     except Exception:
         return "?"
 

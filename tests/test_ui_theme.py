@@ -8,6 +8,7 @@ import gui_modern
 import modern_ui.images as gui_images
 import modern_ui.browse_grid as gui_browse_grid
 import jable_smalltool
+import app_version
 import locales
 import ui_theme
 
@@ -58,7 +59,7 @@ def test_primary_text_contrast_is_accessible_in_both_themes():
 
 
 def test_current_version_and_global_smalltool_copy_are_complete():
-    assert gui_modern.APP_VERSION == jable_smalltool.APP_VERSION == '0.1.11'
+    assert gui_modern.APP_VERSION == jable_smalltool.APP_VERSION == app_version.APP_VERSION
     required = {
         'st_activity', 'st_progress_idle', 'st_footer_short',
         'st_categories_expand', 'st_categories_collapse',
@@ -86,16 +87,19 @@ def test_current_version_and_global_smalltool_copy_are_complete():
 
 def test_windows_version_resources_match_app_version():
     root = Path(__file__).resolve().parents[1]
+    dotted = app_version.APP_VERSION + '.0'
+    numbers = tuple(int(part) for part in dotted.split('.'))
     workflow = (root / '.github' / 'workflows' / 'windows-build.yml').read_text(
         encoding='utf-8')
-    assert '$expected = "0.1.11.0"' in workflow
+    assert "print(app_version.APP_VERSION + '.0')" in workflow
     generator = (root / 'build_tmp' / 'gen_version.py').read_text(
         encoding='utf-8')
-    assert 'VERSION = (0, 1, 11, 0)' in generator
+    assert 'from app_version import APP_VERSION' in generator
+    # The checked-in resources must have been regenerated after a bump.
     for name in ('JableTV_Modern.version', 'Jable_smalltool.version'):
         resource = (root / 'build_tmp' / name).read_text(encoding='utf-8')
-        assert 'filevers=(0, 1, 11, 0)' in resource
-        assert "StringStruct('FileVersion', '0.1.11.0')" in resource
+        assert f'filevers={numbers!r}' in resource
+        assert f"StringStruct('FileVersion', '{dotted}')" in resource
     for name in ('JableTV_Modern.spec', 'Jable_smalltool.spec'):
         spec = (root / 'build_tmp' / name).read_text(encoding='utf-8')
         assert "'numpy._core._exceptions'" in spec
@@ -1254,3 +1258,22 @@ def test_status_bar_tag_heading_styling_and_actions(monkeypatch):
 
 
 
+
+
+def test_desktop_app_version_is_the_same_in_its_three_manifests():
+    import json
+    import tomllib
+
+    desktop = Path(__file__).resolve().parents[1] / 'desktop'
+    package = json.loads((desktop / 'package.json').read_text(encoding='utf-8'))['version']
+    tauri = json.loads((desktop / 'src-tauri' / 'tauri.conf.json').read_text(
+        encoding='utf-8'))['version']
+    cargo = tomllib.loads((desktop / 'src-tauri' / 'Cargo.toml').read_text(
+        encoding='utf-8'))['package']['version']
+    assert package == tauri == cargo
+
+
+def test_crash_log_reports_the_app_version():
+    import crashlog
+
+    assert crashlog._app_version() == app_version.APP_VERSION

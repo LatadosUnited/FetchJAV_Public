@@ -112,8 +112,7 @@ from ui_theme import (
     render_heroicon, get_heroicon_image,
 )
 import banner
-
-APP_VERSION = '0.1.11'
+from app_version import APP_VERSION
 
 
 

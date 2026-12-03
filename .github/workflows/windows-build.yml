@@ -255,7 +255,8 @@ jobs:
       - name: Verify executable metadata
         shell: pwsh
         run: |
-          $expected = "0.1.11.0"
+          # app_version.py is the one place the version is set.
+          $expected = (python -c "import app_version; print(app_version.APP_VERSION + '.0')").Trim()
           $files = @(
             "dist\JableTV_Modern.exe",
             "dist\Jable_smalltool.exe",

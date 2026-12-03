@@ -1,11 +1,14 @@
 #!/usr/bin/env python
 """Generate standalone PyInstaller version-resource files."""
 
+import sys
 from pathlib import Path
 
-
-VERSION = (0, 1, 11, 0)
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from app_version import APP_VERSION  # noqa: E402
+
+VERSION = tuple(int(part) for part in APP_VERSION.split('.')) + (0,)
 
 
 def make_version(internal_name, description, original_filename):

@@ -37,7 +37,8 @@
     "subtitle_common.py",
     "srt_format.py",
     "asr_output.py",
-    "subtitle_provenance.py"
+    "subtitle_provenance.py",
+    "app_version.py"
   ],
   "upstream_owned": [
     "ssl_util.py",
