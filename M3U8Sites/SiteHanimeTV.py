@@ -23,6 +23,7 @@ from bs4 import BeautifulSoup
 
 import config
 import site_i18n
+import applog
 from M3U8Sites.M3U8Crawler import (
     M3U8Crawler,
     MirrorsBlockedError,
@@ -30,6 +31,8 @@ from M3U8Sites.M3U8Crawler import (
     request_headers,
     select_variant,
 )
+
+_log = applog.get('sites.hanimetv')
 
 HANIME_TV_ROOT = 'https://hanime.tv'
 HANIME_TV_HOME = HANIME_TV_ROOT + '/'
@@ -193,7 +196,7 @@ def _resolve_canonical_slug(slug_or_url):
                     (b2 and (normalize_series_key(b2) == norm_base or norm_base in normalize_series_key(b2)) and p2 == target_part)):
                     return i_slug
     except Exception:
-        pass
+        _log.debug('series lookup for %s failed', target_base, exc_info=True)
 
     return slug
 
@@ -265,7 +268,7 @@ class SiteHanimeTV(M3U8Crawler):
                 if meta_img and meta_img.get('content'):
                     self._imageUrl = meta_img['content']
         except Exception:
-            pass
+            _log.debug('could not read the page metadata', exc_info=True)
 
         # Fallback metadata from catalog if needed
         if not self._targetName:
@@ -332,7 +335,7 @@ class SiteHanimeTV(M3U8Crawler):
                     _save_duration(raw_slug, self._duration)
                     _save_duration(self._url, self._duration)
         except Exception:
-            pass
+            _log.debug('could not read the duration', exc_info=True)
 
 
 _duration_cache_lock = threading.Lock()
@@ -379,7 +382,7 @@ def _save_duration(key, duration):
             if os.path.exists(tmp):
                 os.replace(tmp, cache_file)
         except Exception:
-            pass
+            _log.debug('could not save the duration cache', exc_info=True)
 
 
 def get_hanimetv_duration_fast(slug_or_url: str) -> str:
@@ -424,7 +427,7 @@ def get_hanimetv_duration_fast(slug_or_url: str) -> str:
                 _save_duration(slug_or_url, dur)
                 return dur
     except Exception:
-        pass
+        _log.debug('could not read the duration of %s', slug_or_url, exc_info=True)
     return ''
 
 

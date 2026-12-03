@@ -27,6 +27,9 @@ import requests
 import config
 from config import site_name_from_url
 from ssl_util import SharedSSLAdapter
+import applog
+
+_log = applog.get('preview')
 
 
 HOP_BY_HOP_HEADERS = {
@@ -477,7 +480,7 @@ class PreviewProxyServer:
                 }
                 self._cache.put(url, cache_headers, data, content_type)
         except Exception:
-            pass
+            _log.debug('could not cache the preview %s', url, exc_info=True)
         finally:
             with self._in_flight_lock:
                 self._in_flight.discard(url)

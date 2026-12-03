@@ -20,6 +20,9 @@ from M3U8Sites.SiteMissAV import _unpack_js_eval
 from bs4 import BeautifulSoup
 import site_i18n
 import config
+import applog
+
+_log = applog.get('sites.supjav')
 
 
 SUPREMEJAV = 'https://lk1.supremejav.com/supjav.php?c={}'
@@ -63,6 +66,7 @@ def _fetch_server_gateway(scraper, server_token):
             if resp is not None and getattr(resp, 'status_code', 0) == 200 and resp.text:
                 return resp
         except Exception:
+            _log.debug('mirror request failed; trying the next one', exc_info=True)
             continue
     return None
 
@@ -344,7 +348,7 @@ class SiteSupJav(M3U8Crawler):
                 except MirrorsBlockedError:
                     raise
                 except Exception:
-                    pass
+                    _log.debug('streamtape embed lookup failed', exc_info=True)
 
             # 2) Choose the HLS server. The site's player defaults to TV (its button is
             #    marked `active` in the page markup); TV segments are tiktokcdn-backed and
@@ -475,6 +479,7 @@ class SiteSupJav(M3U8Crawler):
                 return None
             total = info[2]
         except Exception:
+            _log.debug('range probe failed', exc_info=True)
             return None
         finally:
             if probe is not None:
@@ -724,6 +729,7 @@ class SupJavBrowser:
             soup = BeautifulSoup(resp.content, 'html.parser')
             return _parse_videos(soup)
         except Exception:
+            _log.warning('could not parse the listing %s', url, exc_info=True)
             return []
 
     @classmethod

@@ -14,6 +14,10 @@ and writes to %APPDATA%\\FetchJAV\\logs\\<app>.log (three files of 1 MB at
 most), plus stderr when there is one: the classic app runs under pythonw and
 has no console. Without setup(), warnings still reach stderr through Python's
 default handler.
+
+Failures that are expected now and then (a mirror that times out, a segment
+that is retried) are logged at DEBUG, which is off by default: set
+FETCHJAV_LOG_LEVEL=DEBUG to write them too.
 """
 
 import logging
@@ -38,7 +42,13 @@ def log_dir():
     return os.path.join(base, 'FetchJAV', 'logs')
 
 
-def setup(app='fetchjav', level=logging.INFO):
+def _level_from_env(default):
+    name = os.environ.get('FETCHJAV_LOG_LEVEL', '').strip().upper()
+    level = logging.getLevelName(name) if name else default
+    return level if isinstance(level, int) else default
+
+
+def setup(app='fetchjav', level=None):
     """Send the app's log to a rotating file (and stderr). Safe to call twice.
 
     Returns the log file's path, or '' if the file could not be opened.
@@ -48,7 +58,7 @@ def setup(app='fetchjav', level=logging.INFO):
     if _configured:
         return getattr(root, '_fetchjav_log_path', '')
     _configured = True
-    root.setLevel(level)
+    root.setLevel(_level_from_env(logging.INFO) if level is None else level)
     fmt = logging.Formatter('%(asctime)s %(levelname)s %(name)s: %(message)s')
     path = os.path.join(log_dir(), f'{app}.log')
     try:

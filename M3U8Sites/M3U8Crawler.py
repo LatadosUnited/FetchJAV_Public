@@ -27,10 +27,13 @@ import tempfile
 import ctypes
 import sys
 from urllib.parse import urlsplit, urlunsplit, urljoin
+import applog
 from video_identity import (
     normalize_source_subtitle_evidence,
     trusted_chinese_subtitle_evidence,
 )
+
+_log = applog.get('sites.crawler')
 
 
 class MirrorsBlockedError(Exception):
@@ -486,7 +489,7 @@ def _http_get(url, headers=None, timeout=20):
                 url, headers=cffi_headers, timeout=timeout,
                 **config.proxy_request_kwargs())
         except Exception:
-            pass
+            _log.debug('curl_cffi fetch of %s failed; using requests', url, exc_info=True)
     return _get_session().get(
         url, headers=dict(headers or {}), timeout=timeout,
         **config.proxy_request_kwargs())
@@ -773,6 +776,7 @@ class M3U8Crawler:
             except OSError: pass
             return False
         except Exception:
+            _log.warning('could not move %s to %s', src, dst, exc_info=True)
             return False
 
     def _mergeMp4Chunks(self):
@@ -931,6 +935,7 @@ class M3U8Crawler:
                     self._progress_callback(total_done, total, speed)
             return True
         except Exception:
+            _log.debug('segment %s failed (it is retried)', url, exc_info=True)
             return False
 
     def _startCrawl(self):
@@ -1003,6 +1008,7 @@ class M3U8Crawler:
                 with open(self._get_image_savename(), 'wb') as fs:
                     fs.write(response.content)
             except Exception:
+                _log.warning('could not save the cover %s', self._imageUrl, exc_info=True)
                 return None
         return self._get_image_savename()
 

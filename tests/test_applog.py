@@ -78,3 +78,31 @@ def test_unreadable_download_queue_is_logged_and_kept_aside(tmp_path, caplog):
         DownloadManager().load_csv(str(path))
     assert any('is unreadable' in r.getMessage() for r in caplog.records)
     assert (tmp_path / 'download_queue.csv.bak').exists()
+
+
+def test_log_level_can_be_raised_from_the_environment(monkeypatch):
+    monkeypatch.setattr(applog, '_configured', False)
+    monkeypatch.setenv('FETCHJAV_LOG_LEVEL', 'debug')
+    root = logging.getLogger(applog.ROOT)
+    before, level = list(root.handlers), root.level
+    try:
+        applog.setup('unit-test')
+        assert root.level == logging.DEBUG
+    finally:
+        root.setLevel(level)
+        for h in list(root.handlers):
+            if h not in before:
+                root.removeHandler(h)
+                h.close()
+    monkeypatch.setenv('FETCHJAV_LOG_LEVEL', 'nonsense')
+    assert applog._level_from_env(logging.INFO) == logging.INFO
+
+
+def test_a_listing_that_fails_to_load_is_logged(caplog):
+    from M3U8Sites import SiteTnaFlix
+
+    url = 'https://www.tnaflix.com/new/1'
+    with patch.object(SiteTnaFlix, '_request', side_effect=OSError('timed out')), \
+            caplog.at_level(logging.WARNING, logger='fetchjav'):
+        assert SiteTnaFlix.TnaFlixBrowser.fetch_page(url) == []
+    assert f'could not fetch the listing {url}' in [r.getMessage() for r in caplog.records]

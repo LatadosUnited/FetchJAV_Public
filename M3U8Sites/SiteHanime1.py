@@ -23,6 +23,9 @@ from M3U8Sites.M3U8Crawler import (
     request_headers,
 )
 from M3U8Sites.SiteSupJav import SiteSupJav
+import applog
+
+_log = applog.get('sites.hanime1')
 
 
 HANIME1_ROOT = 'https://hanime1.me'
@@ -481,6 +484,7 @@ class Hanime1Browser:
             live = _parse_filter_catalog(
                 BeautifulSoup(response.content, 'html.parser'))
         except Exception:
+            _log.warning('could not read the live filter catalog; using the built-in one', exc_info=True)
             return fallback
         return {
             key: tuple(live.get(key) or fallback[key])
@@ -548,6 +552,7 @@ class Hanime1Browser:
             return _parse_videos(
                 BeautifulSoup(response.content, 'html.parser'), str(url))
         except Exception:
+            _log.warning('could not parse the listing %s', url, exc_info=True)
             return []
 
     @classmethod

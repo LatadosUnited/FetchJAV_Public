@@ -13,6 +13,9 @@ from bs4 import BeautifulSoup
 import config
 from M3U8Sites.M3U8Crawler import request_headers, get_resolution_pref
 from M3U8Sites.SiteSupJav import SiteSupJav
+import applog
+
+_log = applog.get('sites.tnaflix')
 
 TNAFLIX_ROOT = 'https://www.tnaflix.com'
 TNAFLIX_HOME = TNAFLIX_ROOT + '/'
@@ -502,6 +505,7 @@ class TnaFlixBrowser:
         try:
             response = _request(cls._get_session(), url)
         except Exception:
+            _log.warning('could not fetch the listing %s', url, exc_info=True)
             return []
         if response.status_code != 200:
             return []
@@ -509,6 +513,7 @@ class TnaFlixBrowser:
             soup = BeautifulSoup(response.text, 'html.parser')
             return _parse_cards(soup, str(url))
         except Exception:
+            _log.warning('could not parse the listing %s', url, exc_info=True)
             return []
 
     @classmethod

@@ -10,6 +10,9 @@ except ImportError:
 from M3U8Sites.M3U8Crawler import *
 from bs4 import BeautifulSoup
 import site_i18n
+import applog
+
+_log = applog.get('sites.missav')
 
 
 def _unpack_js_eval(script_text):
@@ -275,6 +278,7 @@ class MissAVBrowser:
                 videos.append({'url': video_url, 'title': title_text, 'thumbnail': thumbnail, 'duration': duration})
             return videos
         except Exception:
+            _log.warning('could not parse the listing %s', url, exc_info=True)
             return []
 
     @classmethod
