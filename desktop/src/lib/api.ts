@@ -45,6 +45,8 @@ export interface DownloadItem {
   error: string;
   dest: string;
   retryable: boolean;
+  /** Finished, with the video still on disk: subtitles can be made for it. */
+  can_subtitle: boolean;
 }
 export interface DownloadsSnapshot {
   items: DownloadItem[];
@@ -245,6 +247,9 @@ export const downloads = {
   clear: () => post("/downloads/clear"),
   setSpeed: (mbps: number) => post("/downloads/speed", { mbps }),
   openFolder: (dest: string) => post("/downloads/open-folder", { dest }),
+  /** Subtitles for a finished row (`url`) or any video file on this PC (`path`). */
+  makeSubtitles: (target: { url?: string; path?: string }) =>
+    post<{ key: string; name: string; message: string }>("/downloads/subtitles", target),
 };
 
 export const preview = {

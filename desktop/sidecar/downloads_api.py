@@ -19,7 +19,8 @@ import M3U8Sites
 from locales import T, state_label
 from M3U8Sites.M3U8Crawler import speed_limiter
 from modern_ui import download_queue as dq
-from modern_ui.downloads import CSV_PATH, DownloadManager, _visible_window
+from modern_ui.downloads import (
+    CSV_PATH, VIDEO_EXTENSIONS, DownloadManager, _visible_window, downloaded_video_path)
 
 import subtitles_api
 
@@ -35,6 +36,8 @@ def _default_dest():
 DEFAULT_DEST = _default_dest()
 MAX_VISIBLE_ROWS = 200
 SPEED_CHOICES = (0, 1, 2, 5, 10, 15)  # MB/s; 0 = unlimited
+# Rows whose video is done: their subtitles can be made (again).
+SUBTITLE_READY_STATES = frozenset({'已下載', '未偵測到日語語音'})
 
 
 class DownloadsError(Exception):
@@ -101,7 +104,18 @@ class Downloads:
             'error': dq.error_text(item),
             'dest': item.dest,
             'retryable': dq.is_retryable(item),
+            'can_subtitle': Downloads._can_subtitle(item),
         }
+
+    @staticmethod
+    def _can_subtitle(item):
+        """A finished row whose video is still on disk."""
+        if item.state not in SUBTITLE_READY_STATES:
+            return False
+        try:
+            return os.path.isfile(downloaded_video_path(item))
+        except (OSError, ValueError):
+            return False
 
     # ── actions ─────────────────────────────────────────────────────
     def add(self, urls, start, dest, names=None):
@@ -126,6 +140,27 @@ class Downloads:
         if start_all:
             return {'queued': self.start_all(dest)}
         return {'queued': 0}
+
+    def make_subtitles(self, url='', path=''):
+        """Subtitles for a finished download (its row's `url`) or any video file
+        on this PC (`path`). Returns the queue row's key and name."""
+        if url:
+            item = next((i for i in self.manager.get_items() if i.url == url), None)
+            if item is None:
+                raise DownloadsError(404, 'not in the queue')
+            path, key = downloaded_video_path(item), url
+        else:
+            path, key = str(path or '').strip(), ''
+            if not path.lower().endswith(VIDEO_EXTENSIONS):
+                raise DownloadsError(400, T('subtitle_file_missing', path=path))
+        if not path or not os.path.isfile(path):
+            raise DownloadsError(404, T('subtitle_file_missing', path=path or url))
+        try:
+            key = self.manager.queue_subtitles(path, key=key)
+        except ValueError as exc:
+            raise DownloadsError(409, str(exc)) from exc
+        name = next((i.name for i in self.manager.get_items() if i.url == key), '')
+        return {'key': key, 'name': name, 'message': T('subtitle_queued', name=name)}
 
     def start_all(self, dest):
         return dq.start_all(self.manager, dest or DEFAULT_DEST)

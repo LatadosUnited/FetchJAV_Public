@@ -3,6 +3,9 @@
 import csv
 import os
 import threading
+from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 import applog
 import config
@@ -81,6 +84,52 @@ def _select_persist(items, cap):
     kept_terminal = terminal_items[-budget:] if budget > 0 else []
     keep_ids = {id(i) for i in resumable} | {id(i) for i in kept_terminal}
     return [i for i in items if id(i) in keep_ids]
+
+
+# ── Videos already on this PC ───────────────────────────────────────
+# A video file that only needs subtitles sits in the queue under its file://
+# URL, so it shows, saves and retries like a download.
+VIDEO_EXTENSIONS = ('.mp4', '.mkv', '.webm', '.mov', '.avi', '.m4v', '.ts', '.wmv', '.flv')
+
+
+def local_video_key(path: str) -> str:
+    """The queue key of a video file: its file:// URL."""
+    return Path(os.path.abspath(path)).as_uri()
+
+
+def local_video_path(key: str) -> str:
+    """The file a file:// queue key points at, '' for any other key."""
+    if not str(key or '').startswith('file:'):
+        return ''
+    return url2pathname(urlsplit(key).path)
+
+
+def downloaded_video_path(item) -> str:
+    """Where a queue row's video is (or would be) on disk, '' if unknown.
+
+    A download is saved as <dest>/<name>.mp4 (M3U8Crawler._get_video_savename,
+    with the name it showed in the row).
+    """
+    local = local_video_path(item.url)
+    if local:
+        return local
+    if not item.name or not item.dest:
+        return ''
+    return os.path.join(os.path.abspath(item.dest), item.name + '.mp4')
+
+
+class _LocalVideoJob:
+    """What the subtitle worker needs from a download job, for a file on disk."""
+
+    def __init__(self, path: str):
+        self._path = path
+        self._cancel_job = False
+
+    def _get_video_savename(self) -> str:
+        return self._path
+
+    def target_name(self) -> str:
+        return Path(self._path).stem
 
 
 # ── Download Manager ────────────────────────────────────────────────
@@ -214,7 +263,50 @@ class DownloadManager:
         if removed_subtitles:
             self._try_next_subtitle()
 
+    def queue_subtitles(self, path: str, key: str = '') -> str:
+        """Make subtitles for a video already on disk; returns its queue key.
+
+        `key` keeps an existing row (a finished download); without it the
+        file gets its own row under its file:// URL. Uses the subtitle mode
+        downloads use; ValueError when subtitles are off or the file is
+        missing.
+        """
+        path = os.path.abspath(str(path or ''))
+        if not os.path.isfile(path):
+            raise ValueError(T('subtitle_file_missing', path=path))
+        mode = normalize_subtitle_mode(self._subtitle_mode_getter())
+        if mode == 'none':
+            raise ValueError(T('subtitle_not_configured'))
+        key = key or local_video_key(path)
+        with self._lock:
+            if self._url_inflight_locked(key):
+                return key
+            item = self._items.get(key)
+            if item is None:
+                item = DownloadItem(key, Path(path).stem, dest=os.path.dirname(path))
+            else:
+                self._items.pop(key)
+            item.error = ''
+            item.resume = False
+            self._items[key] = item
+            task = _DownloadTask(
+                key, item.dest, self._cancel_epoch, item.source_subtitle_evidence)
+            task.job = _LocalVideoJob(path)
+            task.subtitle_mode = mode
+            self._subtitle_pending.append(task)
+            self._set_state(key, '字幕準備中', progress=0)
+        self._try_next_subtitle()
+        return key
+
     def enqueue(self, url: str, dest: str):
+        local = local_video_path(url)
+        if local:
+            # A file's row is retried or resumed by making its subtitles again.
+            try:
+                self.queue_subtitles(local, key=url)
+            except ValueError as exc:
+                self._set_state(url, '未完成', error=str(exc))
+            return
         start_task = None
         with self._lock:
             if self._url_inflight_locked(url):

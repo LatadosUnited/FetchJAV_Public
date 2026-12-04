@@ -426,6 +426,10 @@ def make_handler(token):
             DOWNLOADS.open_folder(_dest(body))
             self._send_json(200, {'ok': True})
 
+        def r_dl_subtitles(self, body):
+            self._send_json(200, DOWNLOADS.make_subtitles(
+                url=str(body.get('url') or ''), path=str(body.get('path') or '')))
+
         # ── preview & saved videos (desktop/sidecar/preview_api.py) ──
         def r_preview_open(self, body):
             self._send_json(200, PREVIEWS.open(_video(body)))
@@ -537,6 +541,7 @@ ROUTES = {
     ('POST', '/downloads/clear'): 'r_dl_clear',
     ('POST', '/downloads/speed'): 'r_dl_speed',
     ('POST', '/downloads/open-folder'): 'r_dl_open_folder',
+    ('POST', '/downloads/subtitles'): 'r_dl_subtitles',
     ('POST', '/preview/open'): 'r_preview_open',
     ('POST', '/preview/details'): 'r_preview_details',
     ('POST', '/preview/category'): 'r_preview_category',

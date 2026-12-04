@@ -148,3 +148,4 @@ jobs:
           tests/test_desktop_api_security.py
           tests/test_pornhub.py
           tests/test_xhamster.py
+          tests/test_local_subtitles.py

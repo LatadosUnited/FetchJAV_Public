@@ -32,7 +32,7 @@ API (GET): `/health`, `/sites`, `/categories?site=`, `/sidebar?site=`,
 `/update/check`, `/update/status`.
 API (POST, JSON body): `/downloads/add`, `/downloads/url`, `/downloads/retry`,
 `/downloads/remove`, `/downloads/cancel-all`, `/downloads/clear`,
-`/downloads/speed`, `/downloads/open-folder`, `/preview/open`, `/preview/details`,
+`/downloads/speed`, `/downloads/open-folder`, `/downloads/subtitles`, `/preview/open`, `/preview/details`,
 `/preview/category`, `/preview/series`, `/saved/toggle`, `/settings`,
 `/subtitles`, `/subtitles/test`, `/update/install`.
 

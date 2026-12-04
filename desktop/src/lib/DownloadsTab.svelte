@@ -13,7 +13,10 @@
   let snap = $state<DownloadsSnapshot | null>(null);
   let url = $state("");
   let message = $state("");
+  let notice = $state("");
   let busy = $state(false);
+
+  const VIDEO_EXTENSIONS = ["mp4", "mkv", "webm", "mov", "avi", "m4v", "ts", "wmv", "flv"];
 
   const dest = $derived(prefs.dest || snap?.default_dest || "");
 
@@ -64,6 +67,7 @@
 
   async function act(task: () => Promise<unknown>) {
     message = "";
+    notice = "";
     busy = true;
     try {
       await task();
@@ -87,6 +91,22 @@
     if (!inTauri) return;
     const picked = await pickFolder({ directory: true, defaultPath: dest || undefined });
     if (typeof picked === "string" && picked) setDest(picked);
+  }
+
+  function makeSubtitles(target: { url?: string; path?: string }) {
+    act(async () => {
+      notice = (await downloads.makeSubtitles(target)).message;
+    });
+  }
+
+  async function pickVideo() {
+    if (!inTauri) return;
+    const picked = await pickFolder({
+      title: t("subtitle_pick_title"),
+      defaultPath: dest || undefined,
+      filters: [{ name: t("video_files"), extensions: VIDEO_EXTENSIONS }],
+    });
+    if (typeof picked === "string" && picked) makeSubtitles({ path: picked });
   }
 
   function detail(item: DownloadItem): { text: string; color: string } {
@@ -144,8 +164,12 @@
       </div>
       <button type="button" class="btn danger" onclick={() => act(downloads.cancelAll)}>{t("cancel_all")}</button>
       <button type="button" class="btn muted" onclick={() => act(downloads.clear)}>{t("clear_list")}</button>
+      <button type="button" class="btn muted" onclick={pickVideo} disabled={!inTauri || busy}>
+        {t("subtitle_pick_video")}
+      </button>
     </form>
     {#if message}<p class="message">{message}</p>{/if}
+    {#if notice}<p class="notice">{notice}</p>{/if}
   </section>
 
   <div class="list">
@@ -171,6 +195,9 @@
           </div>
         {/if}
         <div class="actions">
+          {#if item.can_subtitle}
+            <button class="cc" onclick={() => makeSubtitles({ url: item.url })} title={t("subtitle_make_btn")}>CC</button>
+          {/if}
           {#if item.retryable}
             <button class="retry" onclick={() => act(() => downloads.retry(item.url))} title={t("retry_btn")}>↻</button>
           {/if}
@@ -325,6 +352,10 @@
     margin: 0 0 0 96px;
     color: var(--error);
   }
+  .notice {
+    margin: 0 0 0 96px;
+    color: var(--success);
+  }
 
   .list {
     flex: 1;
@@ -445,5 +476,11 @@
   .remove {
     color: var(--text-dim);
     font-size: 13px;
+  }
+  .cc {
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
   }
 </style>
