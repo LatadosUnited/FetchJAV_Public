@@ -99,6 +99,42 @@ button {
   cursor: pointer;
 }
 
+/* The app's outlined button. Views set --btn-h / --btn-px for their size. */
+.btn {
+  height: var(--btn-h, 38px);
+  padding: 0 var(--btn-px, 16px);
+  white-space: nowrap;
+  background: transparent;
+  border: 1px solid var(--border-hover);
+  border-radius: var(--control-radius);
+  font-size: 13px;
+}
+.btn:hover:not(:disabled) {
+  background: var(--bg-card-hover);
+}
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.btn.primary {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.btn.primary:hover:not(:disabled) {
+  background: var(--accent-dim);
+}
+.btn.danger {
+  color: var(--error);
+}
+.btn.muted {
+  color: var(--text-2);
+}
+.btn.small {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
 /* Thin auto-hiding scrollbars, like the patched CTkScrollableFrame. */
 ::-webkit-scrollbar {
   width: 8px;
@@ -113,4 +149,19 @@ button {
 }
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* Loading spinner. */
+.spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }

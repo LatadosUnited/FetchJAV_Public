@@ -1,6 +1,7 @@
 <script lang="ts">
   // Download tab, as modern_ui/downloads_tab.py: save folder and speed,
   // URL box with Download / Download All, Cancel All, Clear, then the queue.
+  import { errorText } from "$lib/errors";
   import { onDestroy, onMount } from "svelte";
   import { open as pickFolder } from "@tauri-apps/plugin-dialog";
   import { downloads, inTauri, type DownloadItem, type DownloadsSnapshot } from "$lib/api";
@@ -51,7 +52,7 @@
       snap = await downloads.snapshot();
       onstatus(statusText(snap));
     } catch (e) {
-      onstatus(String(e instanceof Error ? e.message : e));
+      onstatus(errorText(e));
     }
   }
 
@@ -74,7 +75,7 @@
       await task();
       await refresh();
     } catch (e) {
-      message = String(e instanceof Error ? e.message : e);
+      message = errorText(e);
     } finally {
       busy = false;
     }
@@ -217,6 +218,8 @@
 
 <style>
   .tab {
+    --btn-h: 36px;
+    --btn-px: 14px;
     flex: 1;
     min-height: 0;
     display: flex;
@@ -335,23 +338,6 @@
     background: var(--bg-card-hover);
   }
 
-  .btn {
-    height: 36px;
-    padding: 0 14px;
-    white-space: nowrap;
-    background: transparent;
-    border: 1px solid var(--border-hover);
-    border-radius: var(--control-radius);
-  }
-  .btn:hover {
-    background: var(--bg-card-hover);
-  }
-  .btn.danger {
-    color: var(--error);
-  }
-  .btn.muted {
-    color: var(--text-2);
-  }
   .message {
     margin: 0 0 0 96px;
     color: var(--error);

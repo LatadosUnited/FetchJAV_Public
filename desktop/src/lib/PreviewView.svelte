@@ -1,6 +1,7 @@
 <script lang="ts">
   // Preview page, as modern_ui/preview.py: player, title, chips and actions,
   // the Info card, and Related Videos on the right.
+  import { errorText } from "$lib/errors";
   import {
     api,
     preview,
@@ -71,7 +72,7 @@
     preview
       .open(v)
       .then((s) => v === video && (source = s))
-      .catch((e) => v === video && (loadError = String(e instanceof Error ? e.message : e)));
+      .catch((e) => v === video && (loadError = errorText(e)));
     preview
       .details(v)
       .then((d) => {
@@ -525,10 +526,6 @@
   .spinner {
     width: 32px;
     height: 32px;
-    border: 3px solid var(--border);
-    border-top-color: var(--accent);
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
   }
   .spinner.small {
     width: 22px;
@@ -593,10 +590,5 @@
     font-size: 11px;
     font-weight: 700;
     color: #fff;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
   }
 </style>

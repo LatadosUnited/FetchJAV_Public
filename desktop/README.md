@@ -6,6 +6,10 @@ in a Tauri shell, talking to the existing Python core over a local HTTP API.
 ```
 desktop/
 ├── src/                 Svelte UI (src/lib/api.ts = client for the Python core)
+│   ├── routes/+page.svelte  App shell: title bar, tabs, tag editor, toast
+│   ├── lib/browse/      Browse tab: browse.svelte.ts (state), Toolbar, Sidebar, Grid, Pager
+│   ├── lib/settings/    Settings sections, one file each, with store.svelte.ts and settings.css
+│   └── lib/             Downloads tab, preview, player, cards, shared stores (tags, toast)
 ├── src-tauri/           Rust shell; src/sidecar.rs starts and stops the Python core
 └── sidecar/
     ├── fetchjav_api.py  Local API over the repo's site adapters (modern_ui/sites.py)
@@ -161,7 +165,7 @@ default (running from source keeps the old `download` folder).
 
 ## Settings
 
-`src/lib/SettingsTab.svelte` has General (language, theme), Sources (active sites),
+`src/lib/SettingsTab.svelte` lists the sections, each in `src/lib/settings/`: General (language, theme), Sources (active sites),
 Download (folder, simultaneous downloads, per-video workers, quality, filename
 format, speed), Network proxy, Cloudflare, Saved Videos, History and About
 (with Updates).

@@ -1,6 +1,7 @@
 <script lang="ts">
   // The tags of one video: its chips (× takes one off), a box to type a new
   // one, and the user's other tags to add with a click. Saved on each change.
+  import { errorText } from "$lib/errors";
   import { onMount } from "svelte";
   import { tags as tagsApi, type VideoRef } from "$lib/api";
   import { t } from "$lib/i18n.svelte";
@@ -23,7 +24,7 @@
     try {
       mine = await tagsApi.of(video.url);
     } catch (e) {
-      error = String(e instanceof Error ? e.message : e);
+      error = errorText(e);
     }
   });
 
@@ -35,7 +36,7 @@
       mine = r.tags;
       tagsChanged(r.all);
     } catch (e) {
-      error = String(e instanceof Error ? e.message : e);
+      error = errorText(e);
     } finally {
       busy = false;
     }
@@ -191,28 +192,6 @@
   }
   form input::placeholder {
     color: var(--text-dim);
-  }
-  .btn {
-    height: 38px;
-    padding: 0 16px;
-    white-space: nowrap;
-    background: transparent;
-    border: 1px solid var(--border-hover);
-    border-radius: var(--control-radius);
-    font-size: 13px;
-  }
-  .btn:hover:not(:disabled) {
-    background: var(--bg-card-hover);
-  }
-  .btn:disabled {
-    opacity: 0.5;
-  }
-  .btn.primary {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-  .btn.primary:hover {
-    background: var(--accent-dim);
   }
   .error {
     margin: 0;

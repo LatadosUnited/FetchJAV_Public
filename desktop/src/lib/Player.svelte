@@ -214,8 +214,8 @@
       />
     </div>
 
-    <button class="btn" disabled title={t("player_cc_soon")}>CC</button>
-    <button class="btn" onclick={toggleFullscreen}>{fullscreen ? t("player_exit_fullscreen") : t("player_fullscreen")}</button>
+    <button class="pbtn" disabled title={t("player_cc_soon")}>CC</button>
+    <button class="pbtn" onclick={toggleFullscreen}>{fullscreen ? t("player_exit_fullscreen") : t("player_fullscreen")}</button>
   </div>
 </div>
 
@@ -359,7 +359,7 @@
     background: #fff;
   }
 
-  .btn {
+  .pbtn {
     height: 28px;
     padding: 0 12px;
     border: 1px solid var(--border-hover);
@@ -367,24 +367,17 @@
     font-size: 12px;
     font-weight: 700;
   }
-  .btn:hover:not(:disabled) {
+  .pbtn:hover:not(:disabled) {
     background: var(--bg-card-hover);
   }
-  .btn:disabled {
+  .pbtn:disabled {
     color: var(--text-dim);
     cursor: default;
   }
   .spinner {
     width: 36px;
     height: 36px;
-    border: 3px solid rgba(255, 255, 255, 0.2);
+    border-color: rgba(255, 255, 255, 0.2);
     border-top-color: var(--accent);
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
   }
 </style>
