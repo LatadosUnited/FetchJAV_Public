@@ -4,6 +4,7 @@
   import {
     api,
     preview,
+    tags as tagsApi,
     type PreviewDetails,
     type PreviewSource,
     type RelatedVideo,
@@ -13,6 +14,7 @@
   import Player from "$lib/Player.svelte";
   import { t } from "$lib/i18n.svelte";
   import { icon } from "$lib/theme.svelte";
+  import { editTags, tagState } from "$lib/tags.svelte";
 
   let {
     video,
@@ -43,6 +45,17 @@
   let details = $state<PreviewDetails | null>(null);
   let loadError = $state("");
   let copied = $state("");
+  // The user's own tags on this video, refreshed when any tag changes.
+  let myTags = $state<string[]>([]);
+  $effect(() => {
+    const url = video.url;
+    void tagState.version;
+    tagsApi
+      .of(url)
+      .then((list) => url === video.url && (myTags = list))
+      .catch(() => {});
+  });
+
   // "More from this category" / "More from this series"; null while loading.
   let category = $state<RelatedVideo[] | null>(null);
   let series = $state<SeriesVideo[] | null>(null);
@@ -161,9 +174,15 @@
       {#if site}<span class="chip site">{site}</span>{/if}
       {#if source?.kind}<span class="chip">{source.kind.toUpperCase()}</span>{/if}
       {#if duration}<span class="chip">{duration}</span>{/if}
+      {#each myTags as name (name)}
+        <button class="chip mytag" onclick={() => editTags({ ...video, title })}>#{name}</button>
+      {/each}
       <div class="actions">
         <button class="heart" class:on={saved} onclick={() => onfavorite({ ...video, title })} aria-label={t("card_save_tip")} title={t("card_save_tip")}>
           {#if saved}<img src={icon("icon_heart_filled")} alt="" />{:else}<img class="mono-icon" src="/icons/icon_heart_white.png" alt="" />{/if}
+        </button>
+        <button class="heart" onclick={() => editTags({ ...video, title })} aria-label={t("tags_btn_tip")} title={t("tags_btn_tip")}>
+          <img src={icon("icon_tag_accent")} alt="" />
         </button>
         <button onclick={() => onqueue({ ...video, title }, false)}><span class="plus">+</span> {t("add_to_queue")}</button>
         <button onclick={() => onqueue({ ...video, title }, true)}>
@@ -365,6 +384,12 @@
   }
   .actions .heart {
     padding: 0 12px;
+  }
+  .chip.mytag {
+    cursor: pointer;
+    border-color: var(--accent);
+    color: var(--accent);
+    background: transparent;
   }
   .actions .heart.on {
     border-color: var(--accent);

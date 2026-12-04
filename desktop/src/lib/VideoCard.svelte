@@ -12,6 +12,7 @@
     onselect,
     onpreview,
     onfavorite,
+    ontag,
   }: {
     video: Video;
     selected: boolean;
@@ -19,6 +20,7 @@
     onselect: () => void;
     onpreview: () => void;
     onfavorite: () => void;
+    ontag?: () => void;
   } = $props();
 </script>
 
@@ -41,11 +43,16 @@
 
   <p class="title" title={video.title}>{video.title}</p>
 
-  <div class="actions">
+  <div class="actions" class:tagged={!!ontag}>
     <button class="heart" class:on={saved} onclick={onfavorite} aria-label={t("card_save_tip")} title={t("card_save_tip")}>
       {#if saved}<img src={icon("icon_heart_filled")} alt="" />{:else}<img class="mono-icon" src="/icons/icon_heart_white.png" alt="" />{/if}
     </button>
-    <button onclick={onpreview}>{t("preview")}</button>
+    {#if ontag}
+      <button class="heart" onclick={ontag} aria-label={t("tags_btn_tip")} title={t("tags_btn_tip")}>
+        <img src={icon("icon_tag_accent")} alt="" />
+      </button>
+    {/if}
+    <button class="text" onclick={onpreview}>{t("preview")}</button>
     <button class="sel" onclick={onselect}>{selected ? t("selected") : t("select")}</button>
   </div>
 </article>
@@ -131,9 +138,12 @@
 
   .actions {
     display: grid;
-    grid-template-columns: 44px 1fr 1fr;
+    grid-template-columns: 40px 1fr 1fr;
     gap: 6px;
     margin-top: auto;
+  }
+  .actions.tagged {
+    grid-template-columns: 36px 36px 1fr 1fr;
   }
   .actions button {
     height: 30px;
@@ -148,6 +158,13 @@
   .heart {
     display: grid;
     place-items: center;
+  }
+  .text,
+  .sel {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .heart.on {
     border-color: var(--accent);

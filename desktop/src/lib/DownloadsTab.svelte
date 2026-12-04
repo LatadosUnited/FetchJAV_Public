@@ -7,6 +7,7 @@
   import { prefs, setDest } from "$lib/prefs.svelte";
   import { t } from "$lib/i18n.svelte";
   import { icon } from "$lib/theme.svelte";
+  import { editTags } from "$lib/tags.svelte";
 
   let { onstatus }: { onstatus: (text: string) => void } = $props();
 
@@ -195,6 +196,9 @@
           </div>
         {/if}
         <div class="actions">
+          <button class="tag" onclick={() => editTags({ url: item.url, title: item.name })} title={t("tags_btn_tip")}>
+            <img src={icon("icon_tag_accent")} alt="" />
+          </button>
           {#if item.can_subtitle}
             <button class="cc" onclick={() => makeSubtitles({ url: item.url })} title={t("subtitle_make_btn")}>CC</button>
           {/if}
@@ -476,6 +480,10 @@
   .remove {
     color: var(--text-dim);
     font-size: 13px;
+  }
+  .tag img {
+    width: 15px;
+    height: 15px;
   }
   .cc {
     color: var(--accent);

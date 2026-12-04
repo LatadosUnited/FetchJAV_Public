@@ -149,3 +149,4 @@ jobs:
           tests/test_pornhub.py
           tests/test_xhamster.py
           tests/test_local_subtitles.py
+          tests/test_video_tags.py

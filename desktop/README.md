@@ -28,10 +28,10 @@ desktop/
 
 API (GET): `/health`, `/sites`, `/categories?site=`, `/sidebar?site=`,
 `/page?site=&base=&page=[&q=]`, `/search?site=&q=&page=`, `/search-all?q=&page=`,
-`/thumb?url=`, `/downloads`, `/saved`, `/settings`, `/history`, `/subtitles`,
+`/thumb?url=`, `/downloads`, `/saved`, `/settings`, `/history`, `/subtitles`, `/tags`, `/tags/videos?tag=`, `/tags/of?url=`,
 `/update/check`, `/update/status`.
 API (POST, JSON body): `/downloads/add`, `/downloads/url`, `/downloads/retry`,
-`/downloads/remove`, `/downloads/cancel-all`, `/downloads/clear`,
+`/tags/set`, `/tags/rename`, `/tags/delete`, `/downloads/remove`, `/downloads/cancel-all`, `/downloads/clear`,
 `/downloads/speed`, `/downloads/open-folder`, `/downloads/subtitles`, `/preview/open`, `/preview/details`,
 `/preview/category`, `/preview/series`, `/saved/toggle`, `/settings`,
 `/subtitles`, `/subtitles/test`, `/update/install`.

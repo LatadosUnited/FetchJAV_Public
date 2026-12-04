@@ -280,6 +280,30 @@ export const saved = {
   toggle: (v: VideoRef) => post<{ saved: boolean }>("/saved/toggle", v).then((r) => r.saved),
 };
 
+/** The user's own tags on videos (video_tags.py). */
+export interface TagCount {
+  name: string;
+  count: number;
+}
+export interface TaggedVideo extends Video {
+  tags: string[];
+}
+
+export const tags = {
+  all: () => get<{ tags: TagCount[] }>("/tags").then((r) => r.tags),
+  videos: (tag: string) =>
+    get<{ videos: TaggedVideo[] }>("/tags/videos", { tag }).then((r) =>
+      r.videos.map((v) => ({ ...v, badges: [] })),
+    ),
+  of: (url: string) =>
+    get<{ tags: string[] }>("/tags/of", { url }).then((r) => r.tags),
+  /** Give the video exactly these tags; returns its tags and every tag in use. */
+  set: (v: VideoRef, list: string[]) => post<{ tags: string[]; all: TagCount[] }>("/tags/set", { ...v, tags: list }),
+  rename: (old: string, name: string) =>
+    post<{ tags: TagCount[] }>("/tags/rename", { old, new: name }).then((r) => r.tags),
+  remove: (name: string) => post<{ tags: TagCount[] }>("/tags/delete", { name }).then((r) => r.tags),
+};
+
 export const settings = {
   get: () => get<SettingsSnapshot>("/settings"),
   /** Apply one setting; returns the new snapshot. */

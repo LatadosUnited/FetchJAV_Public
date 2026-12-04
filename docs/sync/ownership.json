@@ -39,6 +39,7 @@
     "asr_output.py",
     "subtitle_provenance.py",
     "app_version.py",
+    "video_tags.py",
     "pytest.ini",
     "M3U8Sites/SitePornhub.py",
     "M3U8Sites/SiteYtDlp.py",

@@ -1,11 +1,12 @@
 <script lang="ts">
   import "$lib/theme.css";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import {
     api,
     connect,
     downloads,
     saved,
+    tags as tagsApi,
     type Category,
     type SidebarGroup,
     type Site,
@@ -16,6 +17,8 @@
   import { loadI18n, t } from "$lib/i18n.svelte";
   import PreviewView from "$lib/PreviewView.svelte";
   import SettingsTab from "$lib/SettingsTab.svelte";
+  import TagEditor from "$lib/TagEditor.svelte";
+  import { editTags, reloadTags, tagsChanged, tagState } from "$lib/tags.svelte";
   import { prefs } from "$lib/prefs.svelte";
   import { icon } from "$lib/theme.svelte";
   import TitleBar, { type Tab } from "$lib/TitleBar.svelte";
@@ -32,6 +35,14 @@
   let sidebarTitle = $state("");
   let groups = $state<SidebarGroup[]>([]);
   let expanded = $state<Record<string, boolean>>({});
+  // "My tags": the user's own tags (video_tags.py), above the site's groups.
+  let myTagsOpen = $state(true);
+  let tagView = $state(""); // the tag whose videos the grid lists
+  let renaming = $state(false);
+  let renameTo = $state("");
+  const tagViewCount = $derived(
+    tagState.all.find((x) => x.name.toLowerCase() === tagView.toLowerCase())?.count ?? 0,
+  );
 
   let base = $state(""); // category, tag or search URL being listed
   let query = $state("");
@@ -79,6 +90,7 @@
       sites = await api.sites();
       boot = "ready";
       reloadSaved();
+      reloadTags();
       checkForUpdates(); // quietly; a badge shows in the title bar
       if (sites.length) selectSite(sites[0].key);
     } catch (e) {
@@ -103,6 +115,7 @@
 
   function selectSite(key: string) {
     previewStack = [];
+    tagView = "";
     allQuery = "";
     siteQuery = "";
     site = key;
@@ -131,6 +144,7 @@
 
   function openListing(url: string) {
     previewStack = [];
+    tagView = "";
     allQuery = "";
     siteQuery = "";
     base = url;
@@ -139,6 +153,11 @@
   }
 
   function loadPage() {
+    if (tagView) {
+      const name = tagView;
+      run(() => tagsApi.videos(name), showVideos);
+      return;
+    }
     if (allQuery) {
       const [q, p] = [allQuery, page];
       run(
@@ -166,6 +185,7 @@
     previewStack = [];
     page = 1;
     selected = new Set();
+    tagView = "";
     if (searchAllMode) {
       allQuery = q;
       siteQuery = "";
@@ -187,7 +207,60 @@
     );
   }
 
+  /** A tag of "My tags": every video carrying it, on one page. */
+  function openTag(name: string) {
+    previewStack = [];
+    allQuery = "";
+    siteQuery = "";
+    base = "";
+    tagView = name;
+    renaming = false;
+    page = 1;
+    selected = new Set();
+    videos = [];
+    loadPage();
+  }
+
+  // A tag changed somewhere (editor, rename): the listed tag's videos may have too.
+  $effect(() => {
+    const v = tagState.version;
+    untrack(() => {
+      if (v && tagView && !renaming) loadPage();
+    });
+  });
+
+  async function renameTag(e: Event) {
+    e.preventDefault();
+    const name = renameTo.replace(/\s+/g, " ").trim();
+    if (!name || !tagView) return;
+    try {
+      const all = await tagsApi.rename(tagView, name);
+      renaming = false;
+      tagView = all.find((x) => x.name.toLowerCase() === name.toLowerCase())?.name ?? name;
+      tagsChanged(all);
+    } catch (err) {
+      showToast(String(err instanceof Error ? err.message : err));
+    }
+  }
+
+  async function deleteTag() {
+    const name = tagView;
+    if (!confirm(t("tag_delete_confirm", { name, n: tagViewCount }))) return;
+    try {
+      tagsChanged(await tagsApi.remove(name));
+      const first = categories[0]?.url;
+      if (first) openListing(first);
+      else {
+        tagView = "";
+        videos = [];
+      }
+    } catch (err) {
+      showToast(String(err instanceof Error ? err.message : err));
+    }
+  }
+
   function goto(p: number) {
+    if (tagView) return;
     if (p < 1 || loading || (!base && !allQuery)) return;
     page = p;
     loadPage();
@@ -327,7 +400,7 @@
   <TitleBar
     bind:tab
     onhome={() => (tab = "browse")}
-    onrefresh={() => (base || allQuery) && loadPage()}
+    onrefresh={() => (base || allQuery || tagView) && loadPage()}
     onupdate={showUpdate}
   />
 
@@ -428,6 +501,18 @@
     {/if}
     <div class="body" class:hidden={!!previewVideo}>
       <aside>
+        <button class="group mytags" class:open={myTagsOpen} onclick={() => (myTagsOpen = !myTagsOpen)}>
+          <span class="arrow">{myTagsOpen ? "▾" : "▸"}</span>{t("my_tags")} ({tagState.all.length})
+        </button>
+        {#if myTagsOpen}
+          {#each tagState.all as x (x.name)}
+            <button class="tag" class:active={x.name === tagView} onclick={() => openTag(x.name)}>
+              #&nbsp;{x.name} <span class="count">{x.count}</span>
+            </button>
+          {:else}
+            <p class="hint">{t("tags_sidebar_empty")}</p>
+          {/each}
+        {/if}
         <h3><img src={icon("icon_tag_accent")} alt="" />{sidebarTitle || t("sidebar_title")}</h3>
         {#each groups as g (g.name)}
           {@const open = !!expanded[g.name]}
@@ -449,6 +534,23 @@
       </aside>
 
       <main class="grid" style:--cols={columns}>
+        {#if tagView}
+          <div class="heading">
+            {#if renaming}
+              <form class="rename" onsubmit={renameTag}>
+                <!-- svelte-ignore a11y_autofocus -->
+                <input bind:value={renameTo} maxlength="40" autofocus aria-label={t("tag_rename_prompt", { name: tagView })}
+                  onkeydown={(e) => e.key === "Escape" && (renaming = false)} />
+                <button type="submit" class="btn primary">{t("done_btn")}</button>
+              </form>
+            {:else}
+              <h2>#{tagView}</h2>
+              <span class="failed">{t("tag_videos_n", { n: tagViewCount })}</span>
+              <button class="btn small" onclick={() => ((renameTo = tagView), (renaming = true))}>{t("tag_rename")}</button>
+              <button class="btn small" onclick={deleteTag}>{t("tag_delete")}</button>
+            {/if}
+          </div>
+        {/if}
         {#if allQuery}
           <div class="heading">
             <h2>{t("search_all_title")}: {allQuery}</h2>
@@ -461,7 +563,7 @@
           <div class="msg"><div class="spinner"></div></div>
         {:else if error}
           <p class="msg error">{error}</p>
-        {:else if !loading && videos.length === 0 && (base || allQuery)}
+        {:else if !loading && videos.length === 0 && (base || allQuery || tagView)}
           <p class="msg">{t("no_results")}</p>
         {/if}
         {#each videos as v (v.url)}
@@ -472,6 +574,7 @@
             saved={savedUrls.has(v.url)}
             onpreview={() => openPreview(cardRef(v))}
             onfavorite={() => toggleFavorite(cardRef(v))}
+            ontag={() => editTags(cardRef(v))}
           />
         {/each}
         {#if loading && videos.length}<div class="veil"></div>{/if}
@@ -484,7 +587,7 @@
         <button onclick={() => goto(1)} disabled={page <= 1 || loading}>{t("first_page")}</button>
         <button onclick={() => goto(page - 1)} disabled={page <= 1 || loading}>{t("prev_page")}</button>
         <span class="page">{t("page_n", { n: page })}</span>
-        <button class="next" onclick={() => goto(page + 1)} disabled={loading || videos.length === 0}>
+        <button class="next" onclick={() => goto(page + 1)} disabled={loading || videos.length === 0 || !!tagView}>
           {t("next_page")}
         </button>
         <form onsubmit={jump}>
@@ -494,6 +597,12 @@
       </nav>
     </footer>
     </div>
+  {/if}
+
+  {#if tagState.editing}
+    {#key tagState.editing.url}
+      <TagEditor video={tagState.editing} onclose={() => (tagState.editing = null)} />
+    {/key}
   {/if}
 
   {#if toast}<div class="toast">{toast}</div>{/if}
@@ -719,6 +828,22 @@
     color: var(--accent);
     font-weight: 700;
   }
+  .group.mytags {
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .tag .count {
+    float: right;
+    color: var(--text-dim);
+    font-weight: 400;
+  }
+  .hint {
+    margin: 2px 10px 10px 18px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--text-dim);
+    white-space: normal;
+  }
 
   .grid {
     flex: 1;
@@ -746,6 +871,31 @@
   .failed {
     font-size: 12px;
     color: var(--text-dim);
+  }
+  .btn.small {
+    height: 28px;
+    padding: 0 12px;
+    font-size: 12px;
+    align-self: center;
+  }
+  .heading .btn.small:first-of-type {
+    margin-left: auto;
+  }
+  .rename {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+    max-width: 420px;
+  }
+  .rename input {
+    flex: 1;
+    min-width: 0;
+    height: 34px;
+    padding: 0 10px;
+    background: var(--bg-input);
+    border: 1px solid var(--accent);
+    border-radius: var(--control-radius);
+    outline: none;
   }
   .search .compass.on {
     background: var(--accent-dim);

@@ -33,6 +33,7 @@ import applog  # noqa: E402
 import config  # noqa: E402
 import locales  # noqa: E402
 import site_i18n  # noqa: E402
+import video_tags  # noqa: E402
 from locales import T  # noqa: E402
 from M3U8Sites.M3U8Crawler import MirrorsBlockedError  # noqa: E402
 from modern_ui import browse_logic  # noqa: E402
@@ -450,6 +451,36 @@ def make_handler(token):
         def r_saved_toggle(self, body):
             self._send_json(200, {'saved': PREVIEWS.toggle_saved(_video(body))})
 
+        # ── the user's own tags (video_tags.py) ───────────────────
+        def r_tags(self, _params):
+            self._send_json(200, {'tags': video_tags.all_tags()})
+
+        def r_tags_videos(self, params):
+            self._send_json(200, {'videos': video_tags.videos_with(_require(params, 'tag'))})
+
+        def r_tags_of(self, params):
+            self._send_json(200, {'tags': video_tags.tags_for(_require(params, 'url'))})
+
+        def r_tags_set(self, body):
+            tags = body.get('tags')
+            if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+                raise ApiError(400, 'tags must be a list of strings')
+            video = _video(body)
+            if not video.get('url', '').strip():
+                raise ApiError(400, 'missing field: url')
+            self._send_json(200, {'tags': video_tags.set_tags(video, tags),
+                                  'all': video_tags.all_tags()})
+
+        def r_tags_rename(self, body):
+            try:
+                tags = video_tags.rename_tag(_body_str(body, 'old'), _body_str(body, 'new'))
+            except ValueError as exc:
+                raise ApiError(400, str(exc))
+            self._send_json(200, {'tags': tags})
+
+        def r_tags_delete(self, body):
+            self._send_json(200, {'tags': video_tags.delete_tag(_body_str(body, 'name'))})
+
         # ── settings (desktop/sidecar/settings_api.py) ─────────────
         def r_settings(self, _params):
             self._send_json(200, SETTINGS.snapshot())
@@ -548,6 +579,12 @@ ROUTES = {
     ('POST', '/preview/series'): 'r_preview_series',
     ('GET', '/saved'): 'r_saved',
     ('POST', '/saved/toggle'): 'r_saved_toggle',
+    ('GET', '/tags'): 'r_tags',
+    ('GET', '/tags/videos'): 'r_tags_videos',
+    ('GET', '/tags/of'): 'r_tags_of',
+    ('POST', '/tags/set'): 'r_tags_set',
+    ('POST', '/tags/rename'): 'r_tags_rename',
+    ('POST', '/tags/delete'): 'r_tags_delete',
     ('GET', '/saved/list'): 'r_saved_list',
     ('POST', '/saved/remove'): 'r_saved_remove',
     ('POST', '/saved/clear'): 'r_saved_clear',
