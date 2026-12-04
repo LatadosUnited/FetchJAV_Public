@@ -182,15 +182,27 @@ def format_duration(seconds):
     return f'{hours}:{minutes:02d}:{secs:02d}' if hours else f'{minutes:02d}:{secs:02d}'
 
 
-def apply_to_job(job, info, preference='', for_playback=False):
+def _taller(a, b):
+    return (a.get('height') or 0) > (b.get('height') or 0)
+
+
+def apply_to_job(job, info, preference='', for_playback=False, taller_hls_downloads=False):
     """Fill a SiteSupJav-style job (`_direct_url` / `_m3u8url`) from `info`.
 
     Downloads take the progressive MP4 (one file, parallel ranges, resumable)
     and fall back to HLS; playback takes HLS first, which starts faster and
-    seeks without range requests.
+    seeks without range requests. With taller_hls_downloads (a site whose HLS
+    uses .ts segments, which M3U8Crawler can download), a download takes the
+    HLS when it is taller than the MP4 and keeps the MP4 as SiteSupJav's
+    fallback.
     """
     mp4, hls = streams(info, preference)
-    chosen = (hls or mp4) if for_playback else (mp4 or hls)
+    if for_playback:
+        chosen = hls or mp4
+    elif taller_hls_downloads and hls and mp4 and _taller(hls, mp4):
+        chosen = hls
+    else:
+        chosen = mp4 or hls
     if chosen is None:
         raise ValueError('no stream with both audio and video was found')
     stream_headers = dict(chosen.get('http_headers') or info.get('http_headers') or {})
@@ -207,7 +219,12 @@ def apply_to_job(job, info, preference='', for_playback=False):
     job._direct_referer = stream_headers.get('Referer') or page
     if chosen is hls:
         job._m3u8url = chosen['url']
-        job._direct_url = mp4['url'] if (mp4 and not for_playback) else None
+        job._direct_url = None
+        if mp4 and not for_playback:
+            # The MP4 fallback needs its own headers (cookies differ per host).
+            job._direct_url = mp4['url']
+            job.direct_stream_headers = {
+                **dict(mp4.get('http_headers') or {}), 'Referer': stream_headers['Referer']}
     else:
         job._m3u8url = None
         job._direct_url = chosen['url']

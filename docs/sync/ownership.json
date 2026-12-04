@@ -44,7 +44,10 @@
     "M3U8Sites/SiteYtDlp.py",
     "M3U8Sites/ytdlp_source.py",
     "tests/test_pornhub.py",
-    "tests/fixtures/pornhub/**"
+    "tests/fixtures/pornhub/**",
+    "M3U8Sites/SiteXHamster.py",
+    "tests/test_xhamster.py",
+    "tests/fixtures/xhamster/**"
   ],
   "upstream_owned": [
     "ssl_util.py",

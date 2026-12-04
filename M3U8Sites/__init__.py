@@ -10,6 +10,7 @@ import M3U8Sites.SiteHanime1
 import M3U8Sites.SiteHanimeTV
 import M3U8Sites.SiteTnaFlix
 import M3U8Sites.SitePornhub
+import M3U8Sites.SiteXHamster
 import M3U8Sites.SiteYtDlp
 
 siteList = (
@@ -21,6 +22,7 @@ siteList = (
     M3U8Sites.SiteHanimeTV.SiteHanimeTV,            # https://hanime.tv
     M3U8Sites.SiteTnaFlix.SiteTnaFlix,              # https://www.tnaflix.com
     M3U8Sites.SitePornhub.SitePornhub,              # https://www.pornhub.com
+    M3U8Sites.SiteXHamster.SiteXHamster,            # https://xhamster.com
 
     M3U8Sites.Site91Porn.SiteJableOrg,              # https://www.jable.org
     M3U8Sites.Site91Porn.SiteThisAV,                # https://www.thisav.org

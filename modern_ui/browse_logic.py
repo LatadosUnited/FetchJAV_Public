@@ -141,9 +141,18 @@ def sidebar_tag_groups(site_key, categories=()):
     if site_key == 'MissAV':
         for label, items in MISS_AV_HEADER_NAV:
             groups.append((label, [(name, url, '') for name, url in items]))
-    if site_key == 'Pornhub':
+    if site_key in ('Pornhub', 'XHamster'):
         groups.append((T('browse_category'), [
             (name, url, '') for name, url in browser_for(site_key).HOMEPAGE_SECTIONS]))
+    if site_key == 'XHamster':
+        # Its list mixes trending picks, categories and countries.
+        for group, label in (('trending', 'Trending'), ('categories', T('sidebar_categories')),
+                             ('countries', 'Countries')):
+            items = [(c.get('name', ''), c.get('url', ''), '') for c in categories or ()
+                     if c.get('url') and c.get('group', 'categories') == group]
+            if items:
+                groups.append((label, items))
+        return groups
     groups.append((T('sidebar_categories'), [
         (c.get('name', ''), c.get('url', ''), '') for c in categories or () if c.get('url')]))
     return groups
@@ -211,6 +220,9 @@ def thumbnail_request_context(url, site_key=''):
         return request_headers, cookies
     if host.endswith('phncdn.com'):
         request_headers['Referer'] = 'https://www.pornhub.com/'
+        return request_headers, cookies
+    if host.endswith('xhcdn.com'):
+        request_headers['Referer'] = 'https://xhamster.com/'
         return request_headers, cookies
 
     trusted_supjav = (

@@ -45,6 +45,7 @@ JableTV/                                   (outer wrapper repo)
     ├── M3U8Sites/                         scraper/site adapters — shared (3-way merge)
     │   ├── ytdlp_source.py                finds a page's streams with yt-dlp (no hand-written player parser) — fetchjav-owned
     │   ├── SitePornhub.py                 Pornhub listings/search/categories; streams via ytdlp_source — fetchjav-owned
+    │   ├── SiteXHamster.py                XHamster, read from the page's window.initials JSON; streams via ytdlp_source — fetchjav-owned
     │   └── SiteYtDlp.py                   last in siteList: a pasted link from any other site yt-dlp knows — fetchjav-owned
     ├── config.py                          settings + history helpers — shared
     ├── gui.py / jable_smalltool.py / main.py / subtitle_engine.py  shared

@@ -147,3 +147,4 @@ jobs:
           tests/test_applog.py
           tests/test_desktop_api_security.py
           tests/test_pornhub.py
+          tests/test_xhamster.py

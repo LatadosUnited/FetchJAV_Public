@@ -7,6 +7,7 @@ from M3U8Sites.SiteHanime1 import Hanime1Browser
 from M3U8Sites.SiteHanimeTV import HanimeTVBrowser
 from M3U8Sites.SiteTnaFlix import TnaFlixBrowser
 from M3U8Sites.SitePornhub import PornhubBrowser
+from M3U8Sites.SiteXHamster import XHamsterBrowser
 from M3U8Sites.M3U8Crawler import MirrorsBlockedError
 
 SITES = {
@@ -17,6 +18,7 @@ SITES = {
     'HanimeTV': {'browser': HanimeTVBrowser},
     'TnaFlix': {'browser': TnaFlixBrowser},
     'Pornhub': {'browser': PornhubBrowser},
+    'XHamster': {'browser': XHamsterBrowser},
 }
 
 _ALL_SITE_KEYS = tuple(SITES.keys())
