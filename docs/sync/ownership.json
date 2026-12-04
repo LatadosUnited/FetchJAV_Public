@@ -39,7 +39,12 @@
     "asr_output.py",
     "subtitle_provenance.py",
     "app_version.py",
-    "pytest.ini"
+    "pytest.ini",
+    "M3U8Sites/SitePornhub.py",
+    "M3U8Sites/SiteYtDlp.py",
+    "M3U8Sites/ytdlp_source.py",
+    "tests/test_pornhub.py",
+    "tests/fixtures/pornhub/**"
   ],
   "upstream_owned": [
     "ssl_util.py",

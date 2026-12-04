@@ -415,6 +415,15 @@ class SiteSupJav(M3U8Crawler):
         except Exception:
             pass
 
+    def _direct_headers(self, ref, extra=None):
+        """Headers for the direct-MP4 requests: the Referer, plus any the
+        adapter found the host requires (direct_stream_headers, e.g. the cookies
+        and User-Agent yt-dlp used)."""
+        result = dict(getattr(self, 'direct_stream_headers', None) or {})
+        result['Referer'] = ref
+        result.update(extra or {})
+        return result
+
     def _download_direct(self):
         if self._cancel_job:
             return False
@@ -468,7 +477,7 @@ class SiteSupJav(M3U8Crawler):
         try:
             probe = session.get(
                 self._direct_url,
-                headers={'Referer': ref, 'Range': 'bytes=0-0'},
+                headers=self._direct_headers(ref, {'Range': 'bytes=0-0'}),
                 timeout=60,
                 stream=True,
                 allow_redirects=True,
@@ -515,7 +524,8 @@ class SiteSupJav(M3U8Crawler):
                 try:
                     response = session.get(
                         self._direct_url,
-                        headers={'Referer': ref, 'Range': f'bytes={cursor}-{range_end}'},
+                        headers=self._direct_headers(
+                            ref, {'Range': f'bytes={cursor}-{range_end}'}),
                         timeout=60,
                         stream=True,
                         allow_redirects=True,
@@ -600,7 +610,7 @@ class SiteSupJav(M3U8Crawler):
         retries = 0
         session = _get_session()
         while not self._cancel_job:
-            request_headers = {'Referer': ref}
+            request_headers = self._direct_headers(ref)
             if done:
                 request_headers['Range'] = f'bytes={done}-'
             resp = None

@@ -24,8 +24,9 @@ hiddenimports = [
 
 # Package data: cloudscraper browser profiles, certifi certs, curl_cffi's
 # libcurl-impersonate, the ffmpeg binary used for the final MP4 remux and
-# for subtitle audio, and OpenCC's dictionaries (Traditional Chinese).
-for pkg in ('cloudscraper', 'certifi', 'curl_cffi', 'imageio_ffmpeg', 'opencc'):
+# for subtitle audio, OpenCC's dictionaries (Traditional Chinese) and yt-dlp's
+# site extractors (Pornhub and pasted links from other sites).
+for pkg in ('cloudscraper', 'certifi', 'curl_cffi', 'imageio_ffmpeg', 'opencc', 'yt_dlp'):
     pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
     datas += pkg_datas
     binaries += pkg_binaries

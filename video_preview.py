@@ -108,7 +108,8 @@ def resolve_preview_source(
         elif direct_url:
             source.media_url = direct_url
             source.media_kind = 'mp4'
-            source.headers = dict(config.headers)
+            source.headers = _clean_headers(
+                getattr(job, 'direct_stream_headers', None) or config.headers)
             ref = str(getattr(job, '_direct_referer', '') or '')
             if ref:
                 source.headers['Referer'] = ref

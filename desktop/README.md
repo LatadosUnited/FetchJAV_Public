@@ -36,6 +36,17 @@ API (POST, JSON body): `/downloads/add`, `/downloads/url`, `/downloads/retry`,
 `/preview/category`, `/preview/series`, `/saved/toggle`, `/settings`,
 `/subtitles`, `/subtitles/test`, `/update/install`.
 
+## Sites read through yt-dlp
+
+Pornhub (`M3U8Sites/SitePornhub.py`) has a tab like the other sites: its
+listings, search and categories are read from the site's HTML, and the video
+page is handed to yt-dlp (`M3U8Sites/ytdlp_source.py`) to find the streams.
+Playback takes the HLS stream; downloads take the progressive MP4 with the
+cookies and User-Agent yt-dlp used, since the CDN refuses it without them.
+A link from any other site yt-dlp supports can be pasted into the download
+queue (`M3U8Sites/SiteYtDlp.py`); only streams with audio and video together
+are used. Keep yt-dlp current: sites change and its updates follow them.
+
 ## Search From All
 
 The compass in the search box turns on Search From All

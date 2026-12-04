@@ -20,6 +20,7 @@ MIRRORS = {
     'hanime1': ['hanime1.me'],
     'hanimetv': ['hanime.tv'],
     'tnaflix':  ['www.tnaflix.com'],
+    'pornhub':  ['www.pornhub.com'],
 }
 
 
@@ -37,6 +38,8 @@ def site_name_from_url(url: str) -> str:
         return 'HanimeTV'
     if 'tnaflix' in host:
         return 'TnaFlix'
+    if host == 'pornhub.com' or host.endswith('.pornhub.com'):
+        return 'Pornhub'
     return host or 'Video'
 
 _cf_lock = threading.Lock()
